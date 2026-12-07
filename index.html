@@ -161,7 +161,7 @@ b,strong,h1,h2{font-weight:400}
 /* Mr. Split. Data lives in the bot's Apps Script; this page only shows and edits it. */
 var Q = new URLSearchParams(location.search);
 /* auto-update: phones keep an old copy of the page for a while, so check for a newer build on every open */
-var BUILD = '20261207212040';
+var BUILD = '20261207212554';
 (function () {
   try {
     fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -503,38 +503,49 @@ function scanFlow(f, code) {
   return attempt();
 }
 function scanOnce(f, code, again) {
-  var job = (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 20);
-  var t0 = Date.now(), done = false, postErr = null, sent = false;
+  var t0 = Date.now(), done = false;
   if (!again) showLoading();
   var isPdf = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name || '');
   // send the original photo untouched when it's small enough, so nothing gets blurrier than what the camera took
   var asIs = isPdf || (/^image\/(jpeg|png|webp)$/.test(f.type) && f.size <= 3.5 * 1024 * 1024);
   var mime = isPdf ? 'application/pdf' : asIs ? f.type : 'image/jpeg';
   if (isPdf && f.size > 4 * 1024 * 1024) { hideLoading(); return Promise.reject(new Error('That PDF is too big (max 4 MB).')); }
+  function isNet(e) { return e instanceof TypeError || /fetch|network|load failed/i.test(e.message || ''); }
   return (asIs ? readB64(f) : shrink(f)).then(function (b64) {
     return new Promise(function (ok, bad) {
+      var jobs = [];
       function finish(fn, v) { if (done) return; done = true; fn(v); }
-      apiCall('apiScan', [code, b64, mime, '', job]).then(function (r) {
-        if (r && r.id) finish(ok, r);           // normal path
-      }, function (e) {
-        if (e instanceof TypeError || /fetch|network|load/i.test(e.message)) postErr = e;   // connection dropped: keep polling
-        else finish(bad, e);                    // real error from the server (wrong code, unreadable photo...)
-      });
-      sent = true;
+      function failed(st, e) {                 // one reader gave up; only stop when every reader has
+        st.failed = e;
+        if (jobs.every(function (j) { return j.failed; })) finish(bad, jobs[0].failed);
+      }
+      // each reader runs as its own job; the page keeps polling all of them and takes whichever finishes first
+      function launch(engine) {
+        var st = { id: (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 20), failed: null, postErr: null, t: Date.now() };
+        jobs.push(st);
+        apiCall('apiScan', [code, b64, mime, '', st.id, engine]).then(function (r) {
+          if (r && r.id) finish(ok, r);
+        }, function (e) { if (isNet(e)) st.postErr = e; else failed(st, e); });
+      }
+      launch('auto');
+      // Gemini slow? Start the backup reader alongside it after 20 s (photos only), without stopping anything
+      if (!isPdf) setTimeout(function () {
+        if (done) return;
+        var line = document.querySelector('#loadov .loadline'); if (line) line.textContent = 'Calling in a backup reader...';
+        launch('groq');
+      }, 20000);
       (function poll() {
         if (done) return;
-        var waited = Date.now() - t0;
-        if (waited > 180000) return finish(bad, new Error('This is taking too long. Check your connection and try again.'));
-        sleep(waited < 15000 ? 15000 - waited : 4000).then(function () {
+        if (Date.now() - t0 > 180000) return finish(bad, new Error('This is taking too long. Check your connection and try again.'));
+        sleep(Date.now() - t0 < 15000 ? 15000 - (Date.now() - t0) : 4000).then(function () {
           if (done) return;
-          apiCall('apiScanResult', [code, job]).then(function (r) {
-            if (r && r.id) return finish(ok, r);
-            if (r && r.missing && postErr && Date.now() - t0 > 30000) return finish(bad, new Error('Lost connection before the photo arrived. Try again on a stronger signal.'));
-            poll();
-          }, function (e) {
-            if (e instanceof TypeError || /fetch|network|load/i.test(e.message)) return poll();
-            finish(bad, e);
-          });
+          var live = jobs.filter(function (j) { return !j.failed; });
+          Promise.all(live.map(function (st) {
+            return apiCall('apiScanResult', [code, st.id]).then(function (r) {
+              if (r && r.id) return finish(ok, r);
+              if (r && r.missing && st.postErr && Date.now() - st.t > 30000) failed(st, new Error('Lost connection before the photo arrived. Try again on a stronger signal.'));
+            }, function (e) { if (!isNet(e)) failed(st, e); });
+          })).then(poll);
         });
       })();
     });
