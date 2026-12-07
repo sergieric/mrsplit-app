@@ -123,7 +123,7 @@ body{padding-top:var(--st, 0px)}
 .opts button{display:flex;gap:10px;align-items:center;padding:12px 4px;border-bottom:2px solid #EDB06A;font-size:28px;text-align:left}
 .opts button:last-child{border-bottom:0}
 .opts .cur{width:14px}
-label.btn{cursor:pointer}
+label.btn{cursor:pointer;display:block;text-align:center}
 .btn.busy{opacity:.7;pointer-events:none}
 .toast{position:fixed;left:50%;top:calc(var(--st, 0px) + 12px);transform:translateX(-50%);width:min(94vw, 480px);text-align:center;line-height:1.15;background:var(--fill);border:3px solid var(--dark);box-shadow:inset 0 0 0 3px var(--frame);
   padding:10px 14px;font-size:22px;max-width:92%;display:none;z-index:9}
@@ -276,26 +276,37 @@ function home() {
   var code = ls('ms_code');
   if (!code) { codeForm(app); return; }
 
-  var scan = node('label', 'btn yel'); scan.textContent = '📷 Scan a receipt'; scan.setAttribute('role', 'button'); scan.tabIndex = 0;
-  var file = document.createElement('input'); file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none';
-  scan.appendChild(file);
-  var status = node('div', 'sub'); status.style.textAlign = 'center'; status.style.minHeight = '24px';
-  file.addEventListener('change', function () {
-    var f = file.files && file.files[0]; if (!f) return;
-    SFX.play('magic');
-    scan.classList.add('busy'); scan.firstChild.nodeValue = 'Reading receipt...';
-    status.textContent = 'This takes about 5 to 15 seconds.';
-    shrink(f).then(function (b64) { return apiCall('apiScan', [code, b64, 'image/jpeg', '']); })
-      .then(function (res) { openReceipt(res.id, res.token); })
-      .catch(function (e) {
-        scan.classList.remove('busy'); scan.firstChild.nodeValue = '📷 Scan a receipt'; file.value = '';
-        status.textContent = e.message || String(e);
-        SFX.play('error');
-        if (/access code/i.test(status.textContent)) { ls('ms_code', null); setTimeout(home, 1500); }
-      });
-  });
-  var box = node('div'); box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.gap = '8px';
-  box.appendChild(scan); box.appendChild(status); app.appendChild(box);
+  var status = node('div', 'sub'); status.style.textAlign = 'center'; status.style.minHeight = '24px'; status.style.color = '#F3D9A4';
+  var btns = [];
+  function picker(text, cls, camera) {
+    var lab = node('label', cls); lab.setAttribute('role', 'button'); lab.tabIndex = 0;
+    var span = node('span', null, text); lab.appendChild(span);
+    var file = document.createElement('input'); file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none';
+    if (camera) file.setAttribute('capture', 'environment');   // opens the back camera directly on phones
+    lab.appendChild(file);
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0]; if (!f) return;
+      SFX.play('magic');
+      btns.forEach(function (x) { x.lab.classList.add('busy'); });
+      span.textContent = 'Reading receipt...';
+      status.textContent = 'This takes about 5 to 15 seconds.';
+      shrink(f).then(function (b64) { return apiCall('apiScan', [code, b64, 'image/jpeg', '']); })
+        .then(function (res) { openReceipt(res.id, res.token); })
+        .catch(function (e) {
+          btns.forEach(function (x) { x.lab.classList.remove('busy'); x.file.value = ''; });
+          span.textContent = text;
+          status.textContent = e.message || String(e);
+          SFX.play('error');
+          if (/access code/i.test(status.textContent)) { ls('ms_code', null); setTimeout(home, 1500); }
+        });
+    });
+    btns.push({ lab: lab, file: file });
+    return lab;
+  }
+  var box = node('div'); box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.gap = '10px';
+  box.appendChild(picker('📷 Take a photo', 'btn yel', true));
+  box.appendChild(picker('🖼 Choose from gallery', 'btn', false));
+  box.appendChild(status); app.appendChild(box);
 
   var list = recent();
   var win = node('div', 'win');
