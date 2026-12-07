@@ -74,7 +74,11 @@ h1{margin:0;font-size:36px;line-height:1.1}
 .shead{flex:none;padding:4px 16px 8px;display:flex;align-items:center;gap:12px;border-bottom:3px solid #E39A4C}
 .shead h2{margin:0;font-size:31px;flex:1}
 .back{width:auto;padding:8px 14px;font-size:22px}
-.fields{padding:10px 16px 2px;display:grid;grid-template-columns:2fr 1fr;gap:10px}
+.fields{padding:10px 16px 2px;display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:end}
+.fields .name{grid-column:1 / -1}
+.qtystep{display:flex;align-items:center;gap:6px;height:52px}
+.qtystep .btn{width:44px;padding:6px 0;font-size:28px;line-height:1.2}
+.qtystep span{min-width:34px;text-align:center;font-size:32px;color:var(--ink)}
 .fields label{display:flex;flex-direction:column;gap:4px}
 .fields .full{grid-column:1 / -1}
 input{font:inherit;font-size:28px;color:var(--ink);padding:8px 10px;border:3px solid var(--slotb);border-radius:0;background:#FFE7BD;width:100%}
@@ -105,7 +109,7 @@ body{padding-top:var(--st, 0px)}
 .opts button{display:flex;gap:10px;align-items:center;padding:12px 4px;border-bottom:2px solid #EDB06A;font-size:28px;text-align:left}
 .opts button:last-child{border-bottom:0}
 .opts .cur{width:14px}
-.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--fill);border:3px solid var(--dark);box-shadow:inset 0 0 0 3px var(--frame);
+.toast{position:fixed;left:50%;top:calc(var(--st, 0px) + 12px);transform:translateX(-50%);width:min(94vw, 480px);text-align:center;line-height:1.15;background:var(--fill);border:3px solid var(--dark);box-shadow:inset 0 0 0 3px var(--frame);
   padding:10px 14px;font-size:22px;max-width:92%;display:none;z-index:9}
 
 b,strong,h1,h2{font-weight:400}
@@ -407,12 +411,23 @@ function renderSheet() {
   var unitLabel = el('span', { text: D.qty > 1 ? rp(D.price / D.qty) + ' / portion' : '' });
 
   var name = el('input', { value: D.name, 'aria-label': 'Name', placeholder: 'e.g. Iced tea', oninput: function (e) { D.name = e.target.value; } });
-  var qty = el('input', { value: String(D.qty), inputmode: 'numeric', 'aria-label': 'Qty',
-    onchange: function (e) {
-      var q = Math.max(1, Math.min(99, parseInt(e.target.value.replace(/\D/g, ''), 10) || 1));
-      if (q !== D.qty) { D.qty = q; Object.keys(D.counts).forEach(function (k) { D.counts[k] = 0; }); D.counts[D.color] = q; }
+  // Qty pakai tombol − / + (tanpa keyboard). Porsi baru masuk ke pemilik item; porsi yang dikurangi diambil dari pemilik dulu.
+  var qty = el('div', { 'class': 'qtystep' }, [
+    el('button', { 'class': 'btn', 'aria-label': 'Decrease quantity', onclick: function () {
+      if (D.qty <= 1) return;
+      D.qty--;
+      var from = D.counts[D.color] > 0 ? D.color : Object.keys(D.counts).reduce(function (a, k) { return D.counts[k] > (D.counts[a] || 0) ? k : a; }, D.color);
+      if (D.counts[from] > 0) D.counts[from]--;
+      if (D.qty === 1) { var left = Object.keys(D.counts).filter(function (k) { return D.counts[k] > 0; })[0]; if (left) D.color = left; }
       renderSheet();
-    } });
+    }, text: '−' }),
+    el('span', { 'aria-live': 'polite', text: String(D.qty) }),
+    el('button', { 'class': 'btn', 'aria-label': 'Increase quantity', onclick: function () {
+      if (D.qty >= 99) return;
+      D.qty++; D.counts[D.color] = (D.counts[D.color] || 0) + 1;
+      renderSheet();
+    }, text: '+' })
+  ]);
   var price = el('input', { value: D.price ? dots(D.price) : '', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Line total in rupiah',
     oninput: function (e) {
       var digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 12);
@@ -422,9 +437,9 @@ function renderSheet() {
       unitLabel.textContent = D.qty > 1 ? rp(D.price / D.qty) + ' / portion' : '';
     } });
   P.body.appendChild(el('div', { 'class': 'fields' }, [
-    el('label', { 'class': 'cap' }, ['Name', name]),
-    el('label', { 'class': 'cap' }, ['Qty', qty]),
-    el('label', { 'class': 'cap full' }, ['Line total (all portions)', el('span', { 'class': 'money' }, [el('span', { 'aria-hidden': 'true', text: 'Rp' }), price])])
+    el('label', { 'class': 'cap name' }, ['Name', name]),
+    el('div', { 'class': 'cap' }, ['Qty', qty]),
+    el('label', { 'class': 'cap' }, ['Line total', el('span', { 'class': 'money' }, [el('span', { 'aria-hidden': 'true', text: 'Rp' }), price])])
   ]));
 
   if (D.even) {
