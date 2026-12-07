@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Mr. Split</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mr. Split">
+<meta name="theme-color" content="#2A1A3A">
 <meta name="robots" content="noindex">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -115,6 +121,8 @@ body{padding-top:var(--st, 0px)}
 .opts button{display:flex;gap:10px;align-items:center;padding:12px 4px;border-bottom:2px solid #EDB06A;font-size:28px;text-align:left}
 .opts button:last-child{border-bottom:0}
 .opts .cur{width:14px}
+label.btn{cursor:pointer}
+.btn.busy{opacity:.7;pointer-events:none}
 .toast{position:fixed;left:50%;top:calc(var(--st, 0px) + 12px);transform:translateX(-50%);width:min(94vw, 480px);text-align:center;line-height:1.15;background:var(--fill);border:3px solid var(--dark);box-shadow:inset 0 0 0 3px var(--frame);
   padding:10px 14px;font-size:22px;max-width:92%;display:none;z-index:9}
 
@@ -127,9 +135,15 @@ b,strong,h1,h2{font-weight:400}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"></div>
 <div class="toast" id="toast" role="status"></div>
 <script>
-/* Mr. Split editor. Data lives in the bot's Apps Script; this page only shows and edits it. */
+/* Mr. Split. Data lives in the bot's Apps Script; this page only shows and edits it. */
 var Q = new URLSearchParams(location.search);
-var API = 'https://script.google.com/macros/s/' + encodeURIComponent(Q.get('a') || '') + '/exec';
+var IS_TG = false;
+try { IS_TG = !!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData); } catch (e) {}
+var IS_WEB = !IS_TG;
+function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
+var DEP = Q.get('a') || ls('ms_a') || '';
+if (Q.get('a') && IS_WEB) ls('ms_a', Q.get('a'));
+var API = 'https://script.google.com/macros/s/' + encodeURIComponent(DEP) + '/exec';
 var BOOT = { id: Q.get('r') || '', token: Q.get('t') || '' };
 
 function apiCall(name, args) {
@@ -154,12 +168,108 @@ function showMessage(msg) {
   d.textContent = msg; app.appendChild(d);
 }
 
+/* ---------- web home: access code, scan, recent receipts ---------- */
+function recent() { try { return JSON.parse(ls('ms_recent') || '[]'); } catch (e) { return []; } }
+function saveRecent(list) { ls('ms_recent', JSON.stringify(list.slice(0, 20))); }
+function rupiah(n) { return 'Rp' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+function goHome() { location.href = location.pathname; }
+function openReceipt(r, t) { location.href = location.pathname + '?r=' + encodeURIComponent(r) + '&t=' + encodeURIComponent(t); }
+window.onReceiptLoaded = function (S, total) {
+  if (!IS_WEB) return;
+  var list = recent().filter(function (x) { return x.r !== BOOT.id; });
+  list.unshift({ r: BOOT.id, t: BOOT.token, m: S.merchant || S.label, d: S.date, total: total });
+  saveRecent(list);
+};
+
+function node(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+function home() {
+  var app = document.getElementById('app'); app.innerHTML = '';
+  if (!DEP) { showMessage('Open Mr. Split from the link that was shared with you.'); return; }
+  var head = node('div', 'head');
+  head.appendChild(node('h1', null, 'Mr. Split'));
+  head.appendChild(node('div', 'sub', 'Snap a receipt, pick who had what, share the split.'));
+  app.appendChild(head);
+  var code = ls('ms_code');
+  if (!code) { codeForm(app); return; }
+
+  var scan = node('label', 'btn yel'); scan.textContent = '📷 Scan a receipt'; scan.setAttribute('role', 'button'); scan.tabIndex = 0;
+  var file = document.createElement('input'); file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none';
+  scan.appendChild(file);
+  var status = node('div', 'sub'); status.style.textAlign = 'center'; status.style.minHeight = '24px';
+  file.addEventListener('change', function () {
+    var f = file.files && file.files[0]; if (!f) return;
+    scan.classList.add('busy'); scan.firstChild.nodeValue = 'Reading receipt...';
+    status.textContent = 'This takes about 5 to 15 seconds.';
+    shrink(f).then(function (b64) { return apiCall('apiScan', [code, b64, 'image/jpeg', '']); })
+      .then(function (res) { openReceipt(res.id, res.token); })
+      .catch(function (e) {
+        scan.classList.remove('busy'); scan.firstChild.nodeValue = '📷 Scan a receipt'; file.value = '';
+        status.textContent = e.message || String(e);
+        if (/access code/i.test(status.textContent)) { ls('ms_code', null); setTimeout(home, 1500); }
+      });
+  });
+  var box = node('div'); box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.gap = '8px';
+  box.appendChild(scan); box.appendChild(status); app.appendChild(box);
+
+  var list = recent();
+  var win = node('div', 'win');
+  var ttl = node('div', 'ttl'); ttl.appendChild(node('span', null, 'Recent receipts')); win.appendChild(ttl);
+  if (!list.length) win.appendChild(node('div', 'sub', 'Nothing yet. Scan your first receipt.'));
+  list.forEach(function (x, i) {
+    var row = node('div', 'line');
+    var open = node('button', 'grow'); open.style.textAlign = 'left';
+    open.appendChild(node('span', 'nm', x.m || 'Receipt')); open.appendChild(node('span', 'note', (x.d || '') + (x.total ? '  ·  ' + rupiah(x.total) : '')));
+    open.querySelector('.nm').style.fontSize = '26px'; open.querySelector('.note').style.display = 'block';
+    open.addEventListener('click', function () { openReceipt(x.r, x.t); });
+    var del = node('button', 'btn'); del.textContent = '✕'; del.style.width = '44px'; del.style.padding = '6px 0'; del.setAttribute('aria-label', 'Remove from list');
+    del.addEventListener('click', function () { var l = recent(); l.splice(i, 1); saveRecent(l); home(); });
+    row.appendChild(open); row.appendChild(del); win.appendChild(row);
+  });
+  app.appendChild(win);
+  var tip = node('div', 'sub', 'Tip: add this page to your home screen so it opens like an app. Only the newest 40 receipts are kept, so finish splitting within a day or two.');
+  tip.style.padding = '0 6px'; tip.style.color = '#F3D9A4'; app.appendChild(tip);
+}
+
+function codeForm(app) {
+  var win = node('div', 'win');
+  var lab = node('label', 'cap', 'Access code'); lab.style.display = 'flex'; lab.style.flexDirection = 'column'; lab.style.gap = '6px';
+  var inp = document.createElement('input'); inp.autocapitalize = 'characters'; inp.autocomplete = 'off'; inp.placeholder = 'e.g. AB12CD';
+  lab.appendChild(inp); win.appendChild(lab);
+  var msg = node('div', 'sub'); msg.style.minHeight = '24px'; msg.style.marginTop = '6px'; win.appendChild(msg);
+  var go = node('button', 'btn yel', 'Continue'); go.style.marginTop = '8px';
+  go.addEventListener('click', function () {
+    var c = inp.value.trim().toUpperCase(); if (!c) return;
+    go.textContent = 'Checking...';
+    apiCall('apiCheckCode', [c]).then(function () { ls('ms_code', c); home(); })
+      .catch(function (e) { go.textContent = 'Continue'; msg.textContent = e.message; });
+  });
+  win.appendChild(go); app.appendChild(win);
+  var help = node('div', 'sub', 'Ask the person who shared Mr. Split with you for the code.'); help.style.padding = '0 6px'; help.style.color = '#F3D9A4'; app.appendChild(help);
+}
+
+/* photos from phones are big: shrink to max 1600 px JPEG before upload */
+function shrink(f) {
+  return new Promise(function (ok, bad) {
+    var img = new Image(), url = URL.createObjectURL(f);
+    img.onload = function () {
+      var k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = function () { bad(new Error('Could not open that photo. Try another one.')); };
+    img.src = url;
+  });
+}
+
 function MAIN() {
 var S = BOOT.state, T = BOOT.trip;
 var HEX = { green: '#3FB950', red: '#E5393E', blue: '#3F7DE0', black: '#2A1A10', purple: '#9B5DE5', orange: '#F28C28', yellow: '#F5D02E', brown: '#8B5A2B', none: '#FFF3DC' };
 var EN = { green: 'Green', red: 'Red', blue: 'Blue', black: 'Black', purple: 'Purple', orange: 'Orange', yellow: 'Yellow', brown: 'Brown', none: 'Unassigned' };
 var PEN = ['green', 'red', 'blue', 'black'];
 S.names = S.names || {};
+try { if (window.IS_WEB && !Object.keys(S.lastNames || {}).length) S.lastNames = JSON.parse(localStorage.getItem('ms_names') || '{}'); } catch (e) {}
 var EN_LABEL = { Hijau: 'Green', Merah: 'Red', Biru: 'Blue', Hitam: 'Black', Ungu: 'Purple', Oranye: 'Orange', Kuning: 'Yellow', Coklat: 'Brown' }; // nama payer di mode warna
 S.items.forEach(function (it, i) { if (!it.added && it.oi == null) it.oi = i; }); // link to original (for Reset)
 var payerIdx = T ? Math.max(0, T.payers.indexOf(S.payer || T.defaultPayer)) : 0;
@@ -270,7 +380,8 @@ function render() {
       foot.appendChild(el('button', { 'class': 'btn yel', disabled: busy ? 'disabled' : null, onclick: saveTrip, text: busy ? 'Saving...' : 'Save to ' + T.label }));
     }
   } else {
-    foot.appendChild(el('button', { 'class': 'btn yel', onclick: function () { flush(function () { try { Telegram.WebApp.close(); } catch (e) {} }); }, text: 'Done' }));
+    if (window.IS_WEB) foot.appendChild(el('button', { 'class': 'btn', style: 'margin-bottom:10px', onclick: shareSummary, text: 'Share summary' }));
+    foot.appendChild(el('button', { 'class': 'btn yel', onclick: function () { flush(function () { if (window.IS_WEB && window.goHome) goHome(); else { try { Telegram.WebApp.close(); } catch (e) {} } }); }, text: 'Done' }));
   }
   app.appendChild(foot);
 
@@ -371,6 +482,17 @@ function openPayer() {
   openSheet();
 }
 
+/* ---------- share (web) ---------- */
+function shareSummary() {
+  var c = compute_(S), lines = ['🧾 ' + (S.merchant || S.label) + ' (' + S.date + ')', 'Total ' + rp(c.total), ''];
+  colorOrder().forEach(function (k) { if (c.after[k] > 0) lines.push(personName(k) + ': ' + rp(c.after[k])); });
+  if (c.none > 0 && !S.splitNone) lines.push('Unassigned: ' + rp(c.after.none));
+  lines.push('', 'Paid by ' + payerName(S.payer), 'Split with Mr. Split');
+  var text = lines.join('\n');
+  if (navigator.share) { navigator.share({ text: text }).catch(function () {}); return; }
+  try { navigator.clipboard.writeText(text).then(function () { toast('Summary copied. Paste it in your chat.'); }); } catch (e) { toast(text); }
+}
+
 /* ---------- people (names per color) ---------- */
 function openPeople(first) {
   if (locked()) return;
@@ -396,7 +518,9 @@ function openPeople(first) {
     P.foot.appendChild(el('div', { 'class': 'savebar' }, [el('button', { 'class': 'btn yel', onclick: function () {
       var nm = {};
       rows.forEach(function (r) { var v = (r.name || '').trim().slice(0, 20); if (v) nm[r.key] = v; });
-      S.names = nm; S.peopleAsked = true; closeItem(); changed();
+      S.names = nm; S.peopleAsked = true;
+      try { if (Object.keys(nm).length) localStorage.setItem('ms_names', JSON.stringify(nm)); } catch (e) {}
+      closeItem(); changed();
     }, text: 'Save' })]));
   }
   draw();
@@ -606,17 +730,24 @@ function undoSave() {
 
 document.getElementById('dim').addEventListener('click', closeItem);
 try { Telegram.WebApp.BackButton.onClick(closeItem); } catch (e) {}
+if (window.onReceiptLoaded) onReceiptLoaded(S, compute_(S).total);
 if (!T && !Object.keys(S.names).length && S.items.every(function (it) { return it.color === 'none'; })) setTimeout(function () { openPeople(true); }, 300);
 render();
 }
 
 (function () {
-  if (!BOOT.id || !BOOT.token || !Q.get('a')) { showMessage('Open this from the Buka editor button in Mr. Split.'); return; }
+  if (!BOOT.id || !BOOT.token) { if (IS_WEB) home(); else showMessage('Open this from the Buka editor button in Mr. Split.'); return; }
+  if (!DEP) { showMessage('Open this from the Buka editor button in Mr. Split.'); return; }
   showMessage('Loading receipt...');
   fetch(API + '?api=boot&r=' + encodeURIComponent(BOOT.id) + '&t=' + encodeURIComponent(BOOT.token))
     .then(function (r) { return r.json(); })
     .then(function (j) {
-      if (!j.ok) { showMessage(j.error || 'This link is no longer valid.'); return; }
+      if (!j.ok) {
+        if (IS_WEB) { saveRecent(recent().filter(function (x) { return x.r !== BOOT.id; })); }
+        showMessage(j.error || 'This link is no longer valid.');
+        if (IS_WEB) { var b = node('button', 'btn yel', 'Back to home'); b.style.marginTop = '12px'; b.addEventListener('click', goHome); document.getElementById('app').appendChild(b); }
+        return;
+      }
       (0, eval)(j.shared);          // COLORS, compute_ and friends, straight from the bot so the math always matches
       BOOT.state = j.boot.state; BOOT.trip = j.boot.trip;
       MAIN();
