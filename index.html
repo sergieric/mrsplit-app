@@ -27,6 +27,15 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .win,.head{padding:18px 16px 14px}
 .head{display:flex;flex-direction:column;gap:12px}
 .row2{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.linetot{display:flex;justify-content:space-between;align-items:baseline;padding-top:2px}
+.linetot .num{font-size:30px;color:var(--ink)}
+.hint{padding:2px 16px 4px;font-size:20px;color:var(--soft)}
+.unit{margin:6px 12px 8px;padding:6px 0 8px;border:3px solid #EDB06A;background:#FFDDA3}
+.unit .chips{padding:4px 8px}
+.uhead{display:flex;justify-content:space-between;align-items:center;padding:0 10px;font-size:24px}
+.mini{font-size:19px;text-decoration:underline;color:var(--frameD);padding:4px 2px}
+.who{padding:2px 10px 0;font-size:21px;color:#2E7D32}
+.who.none{color:var(--soft)}
 .sndbtn{font-size:20px;line-height:1;padding:4px 6px;background:transparent;border:0;cursor:pointer;opacity:.85}
 .cap{font-size:20px;color:var(--soft)}
 h1{margin:0;font-size:36px;line-height:1.1}
@@ -416,7 +425,7 @@ function payerName(p) { return EN_LABEL[p] || p; }
 function colorOrder() {
   var seen = {}, out = [];
   function add(k) { if (k && k !== 'none' && !seen[k]) { seen[k] = true; out.push(k); } }
-  S.items.forEach(function (it) { add(it.color); if (it.alloc) Object.keys(it.alloc).forEach(add); });
+  S.items.forEach(function (it) { add(it.color); if (it.alloc) Object.keys(it.alloc).forEach(add); if (it.units) it.units.forEach(function (u) { u.forEach(add); }); });
   Object.keys(S.names || {}).forEach(add);
   if (T || !Object.keys(S.names || {}).length) PEN.forEach(add);
   return out;
@@ -520,7 +529,12 @@ function render() {
   var list = el('div', { 'class': 'list' });
   S.items.forEach(function (it, i) {
     var note = '';
-    if (it.even) note = 'Split evenly';
+    if (it.even) note = 'Split with everyone';
+    else if (it.units) {
+      var g = {}, ord = [];
+      it.units.forEach(function (u) { var key = u.length ? u.map(personName).join(' & ') : 'Not picked'; if (!(key in g)) { g[key] = 0; ord.push(key); } g[key]++; });
+      note = ord.map(function (k) { return (it.qty > 1 ? g[k] + '× ' : '') + k; }).join(' · ');
+    }
     else if (it.alloc) {
       var rest = it.qty - allocAssigned_(it), parts = [];
       Object.keys(it.alloc).forEach(function (k) { parts.push(personName(k) + ' ' + it.alloc[k]); });
@@ -592,7 +606,7 @@ function shareSummary() {
 /* ---------- people (names per color) ---------- */
 function openPeople(first) {
   if (locked()) return;
-  var used = {}; S.items.forEach(function (it) { used[it.color] = 1; if (it.alloc) Object.keys(it.alloc).forEach(function (k) { used[k] = 1; }); });
+  var used = {}; S.items.forEach(function (it) { used[it.color] = 1; if (it.alloc) Object.keys(it.alloc).forEach(function (k) { used[k] = 1; }); if (it.units) it.units.forEach(function (u) { u.forEach(function (k) { used[k] = 1; }); }); });
   var rows = [];
   colorOrder().forEach(function (k) { rows.push({ key: k, name: S.names[k] || '' }); });
   if (!Object.keys(S.names).length) {               // suggest last names used in this chat
@@ -639,20 +653,22 @@ function openName() {
 /* ---------- item sheet ---------- */
 var D = null, DI = -1; // draft item; DI = -1 means a new item
 
+/* units: one list per portion. [] = not picked yet, [a] = a pays it all, [a,b] = a and b share that portion */
+function unitsOf(it) {
+  if (it.units && it.units.length === it.qty) return it.units.map(function (u) { return u.slice(); });
+  var out = [];
+  if (it.alloc) Object.keys(it.alloc).forEach(function (k) { for (var n = 0; n < it.alloc[k]; n++) out.push([k]); });
+  while (out.length < it.qty) out.push(it.color === 'none' ? [] : [it.color]);
+  return out.slice(0, it.qty);
+}
 function openItem(i) {
   if (locked()) return;
   DI = i;
   if (i < 0) {
-    var first = colorOrder()[0] || 'green';
-    D = { name: '', qty: 1, price: 0, color: first, even: false, counts: {}, added: true };
-    colorOrder().concat(['none']).forEach(function (k) { D.counts[k] = 0; });
-    D.counts[first] = 1;
+    D = { name: '', qty: 1, unit: 0, even: false, units: [[]], added: true };
   } else {
     var it = S.items[i];
-    D = { name: it.name, qty: it.qty, price: it.price, color: it.color, even: !!it.even, counts: {}, added: !!it.added, oi: it.oi };
-    colorOrder().concat(['none']).forEach(function (k) { D.counts[k] = 0; });
-    if (it.alloc) Object.keys(it.alloc).forEach(function (k) { D.counts[k] = it.alloc[k]; });
-    D.counts[it.color] = (D.counts[it.color] || 0) + (it.qty - allocAssigned_(it));
+    D = { name: it.name, qty: it.qty, unit: it.price / it.qty, even: !!it.even, units: unitsOf(it), added: !!it.added, oi: it.oi };
   }
   renderSheet();
   openSheet();
@@ -666,77 +682,80 @@ function closeItem() {
   D = null; DI = -1;
 }
 function people() { return colorOrder(); } // receipt order
-function countSum() { return Object.keys(D.counts).reduce(function (s, k) { return s + D.counts[k]; }, 0); }
+function lineTotal() { return Math.round(D.unit * D.qty); }
+function whoText(u, each) {
+  if (!u.length) return 'Not picked yet';
+  if (u.length === 1) return personName(u[0]) + ' pays ' + rp(each);
+  return u.map(personName).join(' & ') + ' share it, ' + rp(each / u.length) + ' each';
+}
 
 function renderSheet() {
   var P = sheetParts(DI < 0 ? 'New item' : 'Edit item', DI < 0 ? '' : (DI + 1) + ' / ' + S.items.length);
-  var unitLabel = el('span', { text: D.qty > 1 ? rp(D.price / D.qty) + ' / portion' : '' });
+  var totalLbl = el('span', { 'class': 'num', text: rp(lineTotal()) });
 
   var name = el('input', { value: D.name, 'aria-label': 'Name', placeholder: 'e.g. Iced tea', oninput: function (e) { D.name = e.target.value; } });
-  // Qty pakai tombol − / + (tanpa keyboard). Porsi baru masuk ke pemilik item; porsi yang dikurangi diambil dari pemilik dulu.
+  // Qty = how many were ordered. + adds one more order (total goes up), − removes the last one.
   var qty = el('div', { 'class': 'qtystep' }, [
-    el('button', { 'class': 'btn', 'aria-label': 'Decrease quantity', onclick: function () {
+    el('button', { 'class': 'btn', 'aria-label': 'One less', onclick: function () {
       if (D.qty <= 1) return;
-      D.qty--;
-      var from = D.counts[D.color] > 0 ? D.color : Object.keys(D.counts).reduce(function (a, k) { return D.counts[k] > (D.counts[a] || 0) ? k : a; }, D.color);
-      if (D.counts[from] > 0) D.counts[from]--;
-      if (D.qty === 1) { var left = Object.keys(D.counts).filter(function (k) { return D.counts[k] > 0; })[0]; if (left) D.color = left; }
-      renderSheet();
+      D.qty--; D.units.pop(); renderSheet();
     }, text: '−' }),
     el('span', { 'aria-live': 'polite', text: String(D.qty) }),
-    el('button', { 'class': 'btn', 'aria-label': 'Increase quantity', onclick: function () {
+    el('button', { 'class': 'btn', 'aria-label': 'One more', onclick: function () {
       if (D.qty >= 99) return;
-      D.qty++; D.counts[D.color] = (D.counts[D.color] || 0) + 1;
-      renderSheet();
+      D.qty++; D.units.push(D.units.length ? D.units[D.units.length - 1].slice() : []); renderSheet();
     }, text: '+' })
   ]);
-  var price = el('input', { value: D.price ? dots(D.price) : '', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Line total in rupiah',
+  var price = el('input', { value: D.unit ? dots(D.unit) : '', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Price for one, in rupiah',
     oninput: function (e) {
       var digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 12);
-      D.price = parseInt(digits, 10) || 0;
-      e.target.value = digits ? dots(D.price) : '';
+      D.unit = parseInt(digits, 10) || 0;
+      e.target.value = digits ? dots(D.unit) : '';
       try { e.target.setSelectionRange(e.target.value.length, e.target.value.length); } catch (x) {}
-      unitLabel.textContent = D.qty > 1 ? rp(D.price / D.qty) + ' / portion' : '';
+      totalLbl.textContent = rp(lineTotal());
     } });
   P.body.appendChild(el('div', { 'class': 'fields' }, [
-    el('label', { 'class': 'cap name' }, ['Name', name]),
+    el('label', { 'class': 'cap full' }, ['Name', name]),
     el('div', { 'class': 'cap' }, ['Qty', qty]),
-    el('label', { 'class': 'cap' }, ['Line total', el('span', { 'class': 'money' }, [el('span', { 'aria-hidden': 'true', text: 'Rp' }), price])])
+    el('label', { 'class': 'cap' }, ['Price each', el('span', { 'class': 'money' }, [el('span', { 'aria-hidden': 'true', text: 'Rp' }), price])]),
+    el('div', { 'class': 'cap full linetot' }, [el('span', { text: 'Total for ' + D.qty + (D.qty > 1 ? ' orders' : ' order') }), totalLbl])
   ]));
 
   if (D.even) {
     P.body.appendChild(el('div', { 'class': 'status', style: 'color:#8A5428', text: 'This item is split evenly across everyone on the receipt.' }));
-  } else if (D.qty === 1) {
-    P.body.appendChild(el('div', { 'class': 'sect cap', text: 'Belongs to' }));
-    var chips = el('div', { 'class': 'chips' });
-    people().concat(['none']).forEach(function (k) {
-      chips.appendChild(el('button', { 'class': 'btn' + (D.color === k ? ' on' : ''), 'aria-pressed': D.color === k ? 'true' : 'false',
-        onclick: function () { D.color = k; Object.keys(D.counts).forEach(function (x) { D.counts[x] = 0; }); D.counts[k] = 1; renderSheet(); } },
-        [sq(k), el('span', { text: personName(k) })]));
-    });
-    P.body.appendChild(chips);
   } else {
-    P.body.appendChild(el('div', { 'class': 'sect cap' }, [el('span', { text: 'Portions' }), unitLabel]));
-    var list = el('div', { 'class': 'list' });
-    people().forEach(function (k) {
-      list.appendChild(el('div', { 'class': 'line' }, [
-        sq(k), el('span', { 'class': 'grow', text: personName(k) }),
-        el('div', { 'class': 'step' }, [
-          el('button', { 'class': 'btn', 'aria-label': 'Remove a portion for ' + personName(k), onclick: function () { if (D.counts[k] > 0) { D.counts[k]--; renderSheet(); } }, text: '−' }),
-          el('span', { text: String(D.counts[k] || 0) }),
-          el('button', { 'class': 'btn', 'aria-label': 'Add a portion for ' + personName(k), onclick: function () { if (countSum() < D.qty) { D.counts[k] = (D.counts[k] || 0) + 1; renderSheet(); } else if (D.counts.none > 0) { D.counts.none--; D.counts[k] = (D.counts[k] || 0) + 1; renderSheet(); } else toast('All ' + D.qty + ' portions are assigned. Remove one from someone else first.'); }, text: '+' })
-        ])
+    P.body.appendChild(el('div', { 'class': 'sect cap' }, [el('span', { text: D.qty > 1 ? 'Who had each one?' : 'Who had it?' })]));
+    P.body.appendChild(el('div', { 'class': 'hint', text: 'Tap 1 person to pay it all, or 2+ people to split it.' }));
+    var each = D.qty ? D.unit : 0;
+    D.units.forEach(function (u, ui) {
+      var box = el('div', { 'class': 'unit' });
+      if (D.qty > 1) box.appendChild(el('div', { 'class': 'uhead' }, [
+        el('span', { text: '#' + (ui + 1) }),
+        ui === 0 ? el('button', { 'class': 'mini', onclick: function () { D.units = D.units.map(function () { return D.units[0].slice(); }); renderSheet(); }, text: 'Same for all' }) : null
       ]));
+      var chips = el('div', { 'class': 'chips' });
+      people().forEach(function (k) {
+        var on = u.indexOf(k) >= 0;
+        chips.appendChild(el('button', { 'class': 'btn' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false',
+          'aria-label': personName(k) + (D.qty > 1 ? ', order ' + (ui + 1) : ''),
+          onclick: function () {
+            var j = u.indexOf(k);
+            if (j >= 0) u.splice(j, 1); else u.push(k);
+            renderSheet();
+          } }, [sq(k), el('span', { text: personName(k) })]));
+      });
+      box.appendChild(chips);
+      box.appendChild(el('div', { 'class': 'who' + (u.length ? '' : ' none'), text: whoText(u, each) }));
+      P.body.appendChild(box);
     });
-    P.body.appendChild(list);
-    var sum = countSum() - (D.counts.none || 0);
-    P.body.appendChild(el('div', { 'class': 'status', style: 'color:' + (sum === D.qty ? '#2E7D32' : sum === 0 ? '#8A5428' : '#B3261E'),
-      text: sum + ' / ' + D.qty + ' portions assigned' + (sum === D.qty || sum === 0 ? '' : ' (assign the rest too)') }));
+    var open = D.units.filter(function (u) { return !u.length; }).length;
+    if (D.qty > 1) P.body.appendChild(el('div', { 'class': 'status', style: 'color:' + (open ? '#8A5428' : '#2E7D32'),
+      text: open ? open + ' of ' + D.qty + ' not picked yet' : 'All ' + D.qty + ' picked' }));
   }
   if (DI >= 0) P.body.appendChild(el('button', { 'class': 'del', onclick: deleteItem, text: 'Delete this item' }));
 
   P.foot.appendChild(el('div', { 'class': 'pair' }, [
-    el('button', { 'class': 'btn' + (D.even ? ' on' : ''), 'aria-pressed': D.even ? 'true' : 'false', onclick: function () { D.even = !D.even; renderSheet(); }, text: 'Split evenly' }),
+    el('button', { 'class': 'btn' + (D.even ? ' on' : ''), 'aria-pressed': D.even ? 'true' : 'false', onclick: function () { D.even = !D.even; renderSheet(); }, text: 'Split with everyone' }),
     el('button', { 'class': 'btn', onclick: resetItem, text: 'Reset' })
   ]));
   P.foot.appendChild(el('div', { 'class': 'savebar' }, [el('button', { 'class': 'btn yel', onclick: applyItem, text: DI < 0 ? 'Add' : 'Save' })]));
@@ -747,9 +766,7 @@ function resetItem() {
   if (DI < 0) { openItem(-1); return; }
   var cur = S.items[DI], o = cur.oi != null && S.orig && S.orig[cur.oi];
   var base = o || S.items[DI];
-  D = { name: base.name, qty: base.qty, price: base.price, color: base.color, even: false, counts: {}, added: !!cur.added, oi: cur.oi };
-  colorOrder().concat(['none']).forEach(function (k) { D.counts[k] = 0; });
-  D.counts[base.color] = base.qty;
+  D = { name: base.name, qty: base.qty, unit: base.price / base.qty, even: false, units: unitsOf({ qty: base.qty, color: base.color }), added: !!cur.added, oi: cur.oi };
   renderSheet();
 }
 
@@ -766,23 +783,21 @@ function applyItem() {
   if (!D) return;
   var nm = (D.name || '').trim();
   if (DI < 0 && !nm) { toast('Give the item a name first.'); return; }
-  if (DI < 0 && !(D.price > 0)) { toast('Enter the price first.'); return; }
-  var it = { name: nm || 'Item', qty: D.qty, price: D.price, color: D.color };
+  if (!(D.unit > 0)) { toast('Enter the price first.'); return; }
+  var it = { name: nm || 'Item', qty: D.qty, price: lineTotal(), color: 'none' };
   if (D.added) it.added = true;
   if (D.oi != null) it.oi = D.oi;
-  if (D.even) it.even = true;
-  else if (D.qty > 1) {
-    var un = D.counts.none || 0, given = countSum() - un;
-    if (given > 0 && given + un === D.qty && un > 0) { toast('Assign all ' + D.qty + ' portions first (' + un + ' still unassigned).'); return; }
-    if (countSum() !== D.qty) { toast('Assign all ' + D.qty + ' portions first (now ' + countSum() + ').'); return; }
-    // owner = color with the most portions, the rest go to alloc
-    var owner = null;
-    Object.keys(D.counts).forEach(function (k) { if (D.counts[k] > 0 && (owner === null || D.counts[k] > D.counts[owner])) owner = k; });
-    it.color = owner || D.color;
-    var alloc = {};
-    Object.keys(D.counts).forEach(function (k) { if (k !== it.color && k !== 'none' && D.counts[k] > 0) alloc[k] = D.counts[k]; });
-    if (D.counts.none > 0 && it.color !== 'none') { toast("No-color portions can't be split. Pick a person."); return; }
-    if (Object.keys(alloc).length) it.alloc = alloc;
+  if (D.even) { it.even = true; it.color = (D.units[0] && D.units[0][0]) || colorOrder()[0] || 'green'; }
+  else {
+    var sig = D.units.map(function (u) { return u.slice().sort().join(','); });
+    var same = sig.every(function (x) { return x === sig[0]; });
+    if (same && D.units[0].length <= 1) it.color = D.units[0][0] || 'none';     // plain: one owner (or nobody) for all
+    else {
+      it.units = D.units.map(function (u) { return u.slice(); });
+      var tally = {};                                                          // main color = biggest payer, for the list
+      D.units.forEach(function (u) { u.forEach(function (k) { tally[k] = (tally[k] || 0) + 1 / u.length; }); });
+      Object.keys(tally).forEach(function (k) { if (it.color === 'none' || tally[k] > tally[it.color]) it.color = k; });
+    }
   }
   if (DI < 0) S.items.push(it); else S.items[DI] = it;
   closeItem();
