@@ -161,7 +161,7 @@ b,strong,h1,h2{font-weight:400}
 /* Mr. Split. Data lives in the bot's Apps Script; this page only shows and edits it. */
 var Q = new URLSearchParams(location.search);
 /* auto-update: phones keep an old copy of the page for a while, so check for a newer build on every open */
-var BUILD = '20261207212554';
+var BUILD = '20261207212958';
 (function () {
   try {
     fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -823,9 +823,56 @@ function openPayer() {
 /* ---------- share (web) ---------- */
 function shareSummary() {
   var c = compute_(S), lines = ['🧾 ' + (S.merchant || S.label) + ' (' + S.date + ')', 'Total ' + rp(c.total), ''];
-  colorOrder().forEach(function (k) { if (c.after[k] > 0) lines.push(personName(k) + ': ' + rp(c.after[k])); });
+  var people = colorOrder().filter(function (k) { return c.after[k] > 0; });
+  people.forEach(function (k) { lines.push(personName(k) + ': ' + rp(c.after[k])); });
   if (c.none > 0 && !S.splitNone) lines.push('Unassigned: ' + rp(c.after.none));
-  lines.push('', 'Paid by ' + payerName(S.payer), 'Split with Mr. Split');
+  lines.push('', 'Paid by ' + payerName(S.payer));
+
+  // details: what each person had, so everyone can double-check (prices before tax)
+  var per = {}, base = {};
+  people.forEach(function (k) { per[k] = []; base[k] = 0; });
+  function add(k, label, v) { if (!per[k] || !(v > 0.5)) return; per[k].push('• ' + label + '  ' + rp(v)); base[k] += v; }
+  function others(list, k) { var o = list.filter(function (x) { return x !== k; }); return o.length >= 3 ? 'everyone' : o.map(personName).join(' & '); }
+  S.items.forEach(function (it) {
+    var nm = it.name, unit = it.price / it.qty;
+    if (it.even) {
+      var tg = (it.evenColors && it.evenColors.length) ? it.evenColors : people;
+      tg.forEach(function (k) { add(k, nm + (it.qty > 1 ? ' ×' + it.qty : '') + ' (shared with ' + others(tg, k) + ')', it.price / tg.length); });
+      return;
+    }
+    if (it.units && it.units.length === it.qty) {
+      var g = {};
+      it.units.forEach(function (u) {
+        if (!u.length) { if (S.splitNone) u = people; else return; }
+        u.forEach(function (k) {
+          var key = k + '|' + (u.length > 1 ? others(u, k) : '');
+          g[key] = g[key] || { k: k, with: u.length > 1 ? others(u, k) : '', n: 0, v: 0 };
+          g[key].n++; g[key].v += unit / u.length;
+        });
+      });
+      Object.keys(g).forEach(function (key) { var x = g[key]; add(x.k, nm + ' ×' + x.n + (x.with ? ' (shared with ' + x.with + ')' : ''), x.v); });
+      return;
+    }
+    var sh = itemShares_(it);
+    if (sh.none > 0 && S.splitNone && people.length) {
+      people.forEach(function (k) { add(k, nm + (it.qty > 1 ? ' ×' + it.qty : '') + ' (shared with everyone)', sh.none / people.length); });
+      delete sh.none;
+    }
+    var who = Object.keys(sh).filter(function (k) { return k !== 'none' && sh[k] > 0.5; });
+    who.forEach(function (k) {
+      var n = Math.round(sh[k] / unit);
+      var label = (who.length === 1 && n === it.qty) ? nm + (it.qty > 1 ? ' ×' + it.qty : '') : nm + ' ×' + n;
+      add(k, label, sh[k]);
+    });
+  });
+  lines.push('', '📋 Orders per person');
+  people.forEach(function (k) {
+    lines.push('', personName(k) + ' (' + rp(c.after[k]) + ')');
+    per[k].forEach(function (l) { lines.push(l); });
+    var extra = c.after[k] - base[k];
+    if (Math.abs(extra) >= 1) lines.push('• Tax & service  ' + rp(extra));
+  });
+  lines.push('', 'Split with Mr. Split');
   var text = lines.join('\n');
   if (navigator.share) { navigator.share({ text: text }).catch(function () {}); return; }
   try { navigator.clipboard.writeText(text).then(function () { toast('Summary copied. Paste it in your chat.'); }); } catch (e) { toast(text); }
