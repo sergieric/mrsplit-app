@@ -160,6 +160,19 @@ b,strong,h1,h2{font-weight:400}
 <script>
 /* Mr. Split. Data lives in the bot's Apps Script; this page only shows and edits it. */
 var Q = new URLSearchParams(location.search);
+/* auto-update: phones keep an old copy of the page for a while, so check for a newer build on every open */
+var BUILD = '20261207212040';
+(function () {
+  try {
+    fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+      var m = t.match(/var BUILD = '(\d+)'/);
+      if (!m || m[1] === BUILD) return;
+      try { if (sessionStorage.getItem('ms_upd_' + m[1])) return; sessionStorage.setItem('ms_upd_' + m[1], '1'); } catch (e) {}
+      var q = new URLSearchParams(location.search); q.set('v', m[1]);
+      location.replace(location.pathname + '?' + q.toString());
+    }).catch(function () {});
+  } catch (e) {}
+})();
 var IS_TG = false;
 try { IS_TG = !!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData); } catch (e) {}
 var IS_WEB = !IS_TG;
