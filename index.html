@@ -161,7 +161,7 @@ b,strong,h1,h2{font-weight:400}
 /* Mr. Split. Data lives in the bot's Apps Script; this page only shows and edits it. */
 var Q = new URLSearchParams(location.search);
 /* auto-update: phones keep an old copy of the page for a while, so check for a newer build on every open */
-var BUILD = '20261207212958';
+var BUILD = '20261207214130';
 (function () {
   try {
     fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -520,10 +520,10 @@ function scanOnce(f, code, again) {
         if (jobs.every(function (j) { return j.failed; })) finish(bad, jobs[0].failed);
       }
       // each reader runs as its own job; the page keeps polling all of them and takes whichever finishes first
-      function launch(engine) {
+      function launch(engine, payload) {
         var st = { id: (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 20), failed: null, postErr: null, t: Date.now() };
         jobs.push(st);
-        apiCall('apiScan', [code, b64, mime, '', st.id, engine]).then(function (r) {
+        apiCall('apiScan', [code, payload || b64, mime, '', st.id, engine]).then(function (r) {
           if (r && r.id) finish(ok, r);
         }, function (e) { if (isNet(e)) st.postErr = e; else failed(st, e); });
       }
@@ -532,7 +532,7 @@ function scanOnce(f, code, again) {
       if (!isPdf) setTimeout(function () {
         if (done) return;
         var line = document.querySelector('#loadov .loadline'); if (line) line.textContent = 'Calling in a backup reader...';
-        launch('groq');
+        groqTiles(f).then(function (tiles) { if (!done) launch('groq', tiles); }, function () { if (!done) launch('groq'); });
       }, 20000);
       (function poll() {
         if (done) return;
@@ -579,6 +579,26 @@ function readB64(f) {
     r.onload = function () { ok(String(r.result).split(',')[1]); };
     r.onerror = function () { bad(new Error('Could not open that file. Try another one.')); };
     r.readAsDataURL(f);
+  });
+}
+/* for the backup reader: a long receipt is cut into 2 overlapping pieces so small print stays sharp */
+function groqTiles(f) {
+  return new Promise(function (ok, bad) {
+    var img = new Image(), url = URL.createObjectURL(f);
+    img.onload = function () {
+      var w = img.width, h = img.height, out = [];
+      var parts = h / w > 2.2 ? 3 : 2, ov = Math.round(h * 0.06), step = Math.ceil(h / parts);   // always 2+ pieces: tested to read every line
+      for (var i = 0; i < parts; i++) {
+        var y0 = Math.max(0, i * step - ov), y1 = Math.min(h, (i + 1) * step + ov), ch = y1 - y0;
+        var k = Math.min(1, 1600 / Math.max(w, ch)), c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(ch * k);
+        c.getContext('2d').drawImage(img, 0, y0, w, ch, 0, 0, c.width, c.height);
+        out.push(c.toDataURL('image/jpeg', 0.9).split(',')[1]);
+      }
+      URL.revokeObjectURL(url); ok(out);
+    };
+    img.onerror = function () { bad(new Error('tile failed')); };
+    img.src = url;
   });
 }
 /* photos from phones are big: shrink to max 1600 px JPEG before upload */
