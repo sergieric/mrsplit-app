@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Mr. Split</title>
+<meta name="robots" content="noindex">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jersey+10&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#4A2408;--soft:#8A5428;--fill:#FFD08C;--slot:#F6B866;--slotb:#B8702E;--frame:#E0802A;--frameD:#9C4A14;--dark:#3B1806;--red:#D9283C;--redD:#7E0F1E;--org:#F7A21B;--orgD:#9A4E0E;--yel:#FFD43B}
+body{margin:0;font-family:'Jersey 10',system-ui,sans-serif;font-size:24px;color:var(--ink);-webkit-tap-highlight-color:transparent;
+  background:#2A1A3A;background-image:radial-gradient(#3C2752 1.5px,transparent 1.5px);background-size:14px 14px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.wrap{max-width:520px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column;padding:12px 10px 40px;gap:12px}
+/* Stardew-style wooden frame */
+.win,.head,.sheet{background:var(--fill);border:4px solid var(--dark);
+  box-shadow:inset 0 0 0 4px var(--frame),inset 0 0 0 6px var(--frameD),0 5px 0 #160A02}
+.win,.head{padding:18px 16px 14px}
+.head{display:flex;flex-direction:column;gap:12px}
+.row2{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cap{font-size:20px;color:var(--soft)}
+h1{margin:0;font-size:36px;line-height:1.1}
+.sub{font-size:22px;color:var(--soft)}
+.slot{background:var(--slot);border:3px solid var(--slotb);box-shadow:inset 2px 2px 0 rgba(255,255,255,.35)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stats>div{padding:6px 10px;display:flex;flex-direction:column}
+.stats .num{font-size:39px;line-height:1.1}
+.ttl{display:flex;align-items:center;gap:10px;font-size:28px;padding:0 0 8px;border-bottom:3px solid #E39A4C;margin-bottom:4px}
+.px{display:block;flex:none}
+.list{display:flex;flex-direction:column}
+.line{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:2px solid #EDB06A;width:100%;text-align:left}
+.line:last-child{border-bottom:0}
+.sq{width:16px;height:16px;flex:none;border:3px solid var(--dark)}
+.grow{flex:1;min-width:0}
+.grow .note{display:block;font-size:21px;color:var(--soft)}
+.share .nm{font-size:27px;}
+.share .num{font-size:31px;margin-left:4px}
+/* skill bar: separate boxes, every 5th wide and orange */
+.skill{display:flex;align-items:center;gap:6px;margin-top:5px}
+.boxes{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1.7fr 1fr 1fr 1fr 1fr 1.7fr;gap:3px}
+.boxes i{height:16px;border:2px solid var(--slotb);background:#EFB26A;border-radius:3px}
+.boxes i.big{background:#F1BE6E;border-color:var(--orgD)}
+.boxes i.on{background:var(--red);border-color:var(--redD);box-shadow:inset 0 3px 0 rgba(255,255,255,.35)}
+.boxes i.big.on{background:var(--org);border-color:var(--orgD)}
+.pct{font-size:22px;min-width:38px;text-align:right}
+.item .nm{font-size:31px;line-height:1.1}
+.item .pr{font-size:27px;}
+.cur{font-size:20px;color:var(--frameD)}
+.item:active,.opts button:active{background:#F7BF73}
+.item:focus-visible,.opts button:focus-visible,.paid:focus-visible,.btn:focus-visible{outline:3px solid var(--dark);outline-offset:2px}
+.warn{padding:10px 12px;border:3px solid var(--redD);background:#FFC2B0;font-size:22px}
+/* buttons */
+.btn{display:block;width:100%;text-align:center;padding:14px 10px;border:3px solid var(--dark);
+  background:#F7B95C;box-shadow:inset -3px -3px 0 #C47A2C,inset 3px 3px 0 #FFE2A8,0 4px 0 #160A02}
+.btn:active{transform:translateY(3px);box-shadow:inset -3px -3px 0 #C47A2C,inset 3px 3px 0 #FFE2A8,0 1px 0 #160A02}
+.btn.yel{background:var(--yel);font-size:28px;padding:16px 10px;box-shadow:inset -3px -3px 0 #C99A10,inset 3px 3px 0 #FFF2B0,0 4px 0 #160A02}
+.btn.on{background:var(--org)}
+.btn[disabled]{background:#C9A47A;color:#7A5A3A}
+.toggle{margin-top:10px;font-size:22px}
+.saved{color:#2E7D32;text-align:center;font-size:25px}
+.paid{display:flex;align-items:center;gap:7px;padding:5px 9px;font-size:24px;line-height:1}
+.paid .cap{font-size:18px}
+.paid b{}
+/* sheets */
+.dim{position:fixed;inset:0;background:rgba(20,10,30,.6);display:none}
+.sheet{position:fixed;left:10px;right:10px;bottom:calc(24px + var(--sb, 0px));max-width:500px;margin:0 auto;
+  display:none;flex-direction:column;max-height:calc(var(--vh, 100vh) - 48px - var(--st, 0px) - var(--sb, 0px));overflow:hidden;padding:10px 0 14px}
+.sbody{flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
+.sfoot{flex:none;border-top:3px solid #E39A4C;margin-top:4px}
+.sheet.open,.dim.open{display:flex}
+.shead{flex:none;padding:4px 16px 8px;display:flex;align-items:center;gap:12px;border-bottom:3px solid #E39A4C}
+.shead h2{margin:0;font-size:31px;flex:1}
+.back{width:auto;padding:8px 14px;font-size:22px}
+.fields{padding:10px 16px 2px;display:grid;grid-template-columns:2fr 1fr;gap:10px}
+.fields label{display:flex;flex-direction:column;gap:4px}
+.fields .full{grid-column:1 / -1}
+input{font:inherit;font-size:28px;color:var(--ink);padding:8px 10px;border:3px solid var(--slotb);border-radius:0;background:#FFE7BD;width:100%}
+input:focus{outline:none;border-color:var(--dark)}
+.sect{padding:12px 16px 2px;display:flex;justify-content:space-between}
+.sheet .list{padding:0 16px}
+.sheet .line{font-size:28px;padding:5px 2px}
+.chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:8px;padding:6px 16px 4px}
+.chips button{padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:22px;}
+.chips button.on{background:var(--org);border-color:var(--dark)}
+.step{display:flex;align-items:center;gap:6px}
+.step .btn{width:40px;padding:4px 0;font-size:28px;line-height:1.2}
+.step span{width:30px;text-align:center;font-size:24px;}
+.status{padding:8px 16px 2px;font-size:21px;}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 16px 0}
+.pair .btn{font-size:22px}
+.savebar{padding:10px 16px 0}
+.money{display:flex;align-items:center;border:3px solid var(--slotb);background:#FFE7BD}
+.money:focus-within{border-color:var(--dark)}
+.money span{padding:0 0 0 10px;font-size:28px;color:var(--soft)}
+.money input{border:0;background:transparent;padding-left:4px}
+.h1btn{display:flex;align-items:center;gap:8px;text-align:left}
+.pen{font-size:20px;color:var(--frameD)}
+.addbtn{margin-top:10px;font-size:22px}
+.del{display:block;margin:12px auto 0;font-size:20px;color:#B3261E;text-decoration:underline;padding:6px 10px}
+body{padding-top:var(--st, 0px)}
+.opts{display:flex;flex-direction:column;padding:6px 16px 0}
+.opts button{display:flex;gap:10px;align-items:center;padding:12px 4px;border-bottom:2px solid #EDB06A;font-size:28px;text-align:left}
+.opts button:last-child{border-bottom:0}
+.opts .cur{width:14px}
+.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--fill);border:3px solid var(--dark);box-shadow:inset 0 0 0 3px var(--frame);
+  padding:10px 14px;font-size:22px;max-width:92%;display:none;z-index:9}
+
+b,strong,h1,h2{font-weight:400}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div class="dim" id="dim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+/* Mr. Split editor. Data lives in the bot's Apps Script; this page only shows and edits it. */
+var Q = new URLSearchParams(location.search);
+var API = 'https://script.google.com/macros/s/' + encodeURIComponent(Q.get('a') || '') + '/exec';
+var BOOT = { id: Q.get('r') || '', token: Q.get('t') || '' };
+
+function apiCall(name, args) {
+  return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ api: name, args: args }) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { if (!j.ok) throw new Error(j.error || 'Something went wrong.'); return j.result; });
+}
+/* same shape as Apps Script's google.script.run, so the editor code stays unchanged */
+var google = { script: { run: {
+  withSuccessHandler: function (ok) {
+    var fail = function () {};
+    var call = function (name) { return function () { apiCall(name, Array.prototype.slice.call(arguments)).then(ok, function (e) { fail(e); }); }; };
+    return { withFailureHandler: function (f) { fail = f; return { apiUpdate: call('apiUpdate'), apiSave: call('apiSave'), apiUndo: call('apiUndo') }; } };
+  }
+} } };
+
+function showMessage(msg) {
+  var app = document.getElementById('app');
+  app.innerHTML = '';
+  var d = document.createElement('div'); d.className = 'win'; d.style.marginTop = '30vh'; d.style.textAlign = 'center';
+  d.textContent = msg; app.appendChild(d);
+}
+
+function MAIN() {
+var S = BOOT.state, T = BOOT.trip;
+var HEX = { green: '#3FB950', red: '#E5393E', blue: '#3F7DE0', black: '#2A1A10', none: '#FFF3DC' };
+var EN = { green: 'Green', red: 'Red', blue: 'Blue', black: 'Black', none: 'No color' };
+var EN_LABEL = { Hijau: 'Green', Merah: 'Red', Biru: 'Blue', Hitam: 'Black' }; // nama payer di mode warna
+S.items.forEach(function (it, i) { if (!it.added && it.oi == null) it.oi = i; }); // link to original (for Reset)
+var payerIdx = T ? Math.max(0, T.payers.indexOf(S.payer || T.defaultPayer)) : 0;
+var busy = false, saveTimer = null, syncState = '';
+
+function applyInsets() {
+  var r = document.documentElement.style;
+  try {
+    var w = Telegram.WebApp, a = w.safeAreaInset || {}, c = w.contentSafeAreaInset || {};
+    r.setProperty('--st', ((a.top || 0) + (c.top || 0)) + 'px');
+    r.setProperty('--sb', ((a.bottom || 0) + (c.bottom || 0)) + 'px');
+    if (w.viewportStableHeight) r.setProperty('--vh', w.viewportStableHeight + 'px');
+  } catch (e) {}
+  if (!r.getPropertyValue('--vh')) r.setProperty('--vh', window.innerHeight + 'px');
+}
+try {
+  Telegram.WebApp.ready(); Telegram.WebApp.expand();
+  if (Telegram.WebApp.requestFullscreen && Telegram.WebApp.isVersionAtLeast && Telegram.WebApp.isVersionAtLeast('8.0')) Telegram.WebApp.requestFullscreen();
+  if (Telegram.WebApp.disableVerticalSwipes) Telegram.WebApp.disableVerticalSwipes();
+  ['viewportChanged', 'safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged'].forEach(function (ev) { Telegram.WebApp.onEvent(ev, applyInsets); });
+} catch (e) {}
+applyInsets();
+window.addEventListener('resize', applyInsets);
+
+function el(tag, attrs, kids) {
+  var n = document.createElement(tag);
+  if (attrs) Object.keys(attrs).forEach(function (k) {
+    if (k === 'text') n.textContent = attrs[k];
+    else if (k === 'style') n.setAttribute('style', attrs[k]);
+    else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), attrs[k]);
+    else if (attrs[k] !== null && attrs[k] !== undefined && attrs[k] !== false) n.setAttribute(k, attrs[k]);
+  });
+  (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+  return n;
+}
+function dots(n) { return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+function rp(n) { var v = Math.round(n); return (v < 0 ? '-Rp' : 'Rp') + Math.abs(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+function sq(color) { return el('span', { 'class': 'sq', style: 'background:' + HEX[color], 'aria-hidden': 'true' }); }
+function toast(msg) { var t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(function () { t.style.display = 'none'; }, 3200); }
+function personName(color) {
+  if (T) {
+    for (var i = 0; i < T.people.length; i++) if (T.people[i].color === color) return T.people[i].name;
+    if (color === T.shared) return 'Shared';
+  }
+  return EN[color] || 'No color';
+}
+function payerName(p) { return EN_LABEL[p] || p; }
+function colorOrder() {
+  var seen = {}, out = [];
+  function add(k) { if (k && k !== 'none' && !seen[k]) { seen[k] = true; out.push(k); } }
+  S.items.forEach(function (it) { add(it.color); if (it.alloc) Object.keys(it.alloc).forEach(add); });
+  COLORS.forEach(function (c) { add(c.key); });
+  return out;
+}
+var PAL = { k: '#3B1806', y: '#FFD43B', o: '#C98A10', w: '#FFF6C8', g: '#3FB950', r: '#E5393E', b: '#3F7DE0', p: '#FFF3DC', d: '#9C4A14' };
+var SPR = {
+  coin: ['..kkkkkk..', '.kwyyyyyk.', 'kwyyooyyyk', 'kyyoyyyyyk', 'kyyyooyyyk', 'kyyyyyoyyk', 'kyyyooyyyk', '.kyyyyyyk.', '..kkkkkk..'],
+  party: ['.g...r...b.', 'ggg.rrr.bbb', '.g...r...b.', 'ggg.rrr.bbb', 'ggg.rrr.bbb', 'g.g.r.r.b.b'],
+  receipt: ['kkkkkkkk', 'kppppppk', 'kpddddpk', 'kppppppk', 'kpdddppk', 'kppppppk', 'kpddddpk', 'kppppppk', 'kk.kk.kk']
+};
+function sprite(name, px) {
+  var rows = SPR[name], w = rows[0].length, h = rows.length, r = '';
+  rows.forEach(function (row, y) { for (var x = 0; x < w; x++) { var c = PAL[row[x]]; if (c) r += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="' + c + '"/>'; } });
+  var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 ' + w + ' ' + h); s.setAttribute('width', w * px); s.setAttribute('height', h * px);
+  s.setAttribute('shape-rendering', 'crispEdges'); s.setAttribute('class', 'px'); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = r;
+  return s;
+}
+function chevron() { return el('span', { 'class': 'cur', 'aria-hidden': 'true', text: '▶' }); }
+function skill(v, max) {
+  var pct = max > 0 ? Math.round(v / max * 100) : 0, on = Math.round(pct / 10), boxes = el('span', { 'class': 'boxes' });
+  for (var i = 0; i < 10; i++) boxes.appendChild(el('i', { 'class': (i === 4 || i === 9 ? 'big' : '') + (i < on ? ' on' : '') }));
+  return el('span', { 'class': 'skill', 'aria-hidden': 'true' }, [boxes, el('span', { 'class': 'pct', text: pct + '%' })]);
+}
+function shareRow(color, name, v, max) {
+  return el('div', { 'class': 'line share' }, [sq(color), el('span', { 'class': 'grow' }, [el('span', { 'class': 'nm', text: name }), skill(v, max)]), el('span', { 'class': 'num', text: rp(v) })]);
+}
+
+/* ---------- main screen ---------- */
+function render() {
+  var c = compute_(S);
+  var app = document.getElementById('app');
+  app.innerHTML = '';
+  var pct = ((c.factor - 1) * 100).toFixed(1);
+
+  app.appendChild(el('div', { 'class': 'head' }, [
+    el('div', { 'class': 'row2' }, [
+      el('span', { 'class': 'cap', text: S.label + (T ? ' · ' + T.label : '') }),
+      el('button', { 'class': 'paid slot', 'aria-label': 'Change who paid', onclick: openPayer },
+        [sprite('coin', 2), el('span', { 'class': 'cap', text: 'Paid by' }), el('b', { text: payerName(S.payer) }), el('span', { 'aria-hidden': 'true', text: '▾' })])
+    ]),
+    el('div', null, [el('button', { 'class': 'h1btn', 'aria-label': 'Edit restaurant name', onclick: openName }, [el('h1', { text: S.merchant || S.label }), el('span', { 'class': 'pen', 'aria-hidden': 'true', text: '✎' })]), el('div', { 'class': 'sub', text: S.date })]),
+    el('div', { 'class': 'stats' }, [
+      el('div', { 'class': 'slot' }, [el('span', { 'class': 'cap', text: 'Total' }), el('span', { 'class': 'num', text: rp(c.total) })]),
+      el('div', { 'class': 'slot' }, [el('span', { 'class': 'cap', text: 'Tax + service' }), el('span', { 'class': 'num', text: pct + '%' })])
+    ])
+  ]));
+
+  // Main action, near the top (away from the screen edge)
+  var foot = el('div');
+  if (T) {
+    if (S.saved) {
+      foot.appendChild(el('div', { 'class': 'saved', text: 'Saved to ' + T.label + ' (paid by ' + S.saved.payer + ')' }));
+      foot.appendChild(el('button', { 'class': 'btn', style: 'margin-top:8px', onclick: undoSave, text: 'Undo save' }));
+    } else {
+      foot.appendChild(el('button', { 'class': 'btn yel', disabled: busy ? 'disabled' : null, onclick: saveTrip, text: busy ? 'Saving...' : 'Save to ' + T.label }));
+    }
+  } else {
+    foot.appendChild(el('button', { 'class': 'btn yel', onclick: function () { flush(function () { try { Telegram.WebApp.close(); } catch (e) {} }); }, text: 'Done' }));
+  }
+  app.appendChild(foot);
+
+  // Split
+  var winA = el('div', { 'class': 'win' });
+  winA.appendChild(el('div', { 'class': 'ttl' }, [sprite('party', 3), el('span', { text: 'Split' })]));
+  var shares = el('div', { 'class': 'list' });
+  if (T) {
+    var ts = tripShares_(S, T, T.payers[payerIdx]);
+    T.people.forEach(function (p, i) {
+      if (!ts.shares[i]) return;
+      shares.appendChild(shareRow(p.color, p.name, ts.shares[i], c.total));
+    });
+    var shv = c.after[T.shared] || 0;
+    if (shv > 0) {
+      shares.appendChild(shareRow(T.shared, 'Shared meal', shv, c.total));
+      shares.appendChild(el('div', { 'class': 'sub', style: 'padding:6px 0 0', text: 'Split evenly across ' + T.people.length + ' people: ' + rp(shv / T.people.length) + ' each, already included above.' }));
+    }
+  } else {
+    colorOrder().forEach(function (k) {
+      if (!(c.after[k] > 0)) return;
+      shares.appendChild(shareRow(k, personName(k), c.after[k], c.total));
+    });
+  }
+  if (c.none > 0 && !S.splitNone) shares.appendChild(shareRow('none', 'No color', c.after.none, c.total));
+  winA.appendChild(shares);
+  if (c.none > 0) {
+    winA.appendChild(el('button', { 'class': 'btn toggle', onclick: function () { if (locked()) return; S.splitNone = !S.splitNone; changed(); },
+      text: S.splitNone ? "Don't split no-color items" : 'Split no-color items evenly' }));
+  }
+  app.appendChild(winA);
+  if (Math.abs(c.itemsSum - c.subtotal) > 1) {
+    app.appendChild(el('div', { 'class': 'warn', text: 'Items add up to ' + rp(c.itemsSum) + ', but the receipt subtotal is ' + rp(c.subtotal) + '. Check for a misread price.' }));
+  }
+
+  // Orders
+  var winB = el('div', { 'class': 'win' });
+  winB.appendChild(el('div', { 'class': 'ttl' }, [sprite('receipt', 3), el('span', { text: 'Orders' })]));
+  var list = el('div', { 'class': 'list' });
+  S.items.forEach(function (it, i) {
+    var note = '';
+    if (it.even) note = 'Split evenly';
+    else if (it.alloc) {
+      var rest = it.qty - allocAssigned_(it), parts = [];
+      Object.keys(it.alloc).forEach(function (k) { parts.push(personName(k) + ' ' + it.alloc[k]); });
+      if (rest > 0) parts.unshift(personName(it.color) + ' ' + rest);
+      note = parts.join(' · ');
+    } else if (T && it.color === T.shared) note = 'Shared';
+    list.appendChild(el('button', { 'class': 'line item', onclick: function () { openItem(i); } }, [
+      sq(it.even ? 'black' : it.color),
+      el('span', { 'class': 'grow' }, [el('span', { 'class': 'nm', text: it.name + (it.qty > 1 ? ' ×' + it.qty : '') }), note ? el('span', { 'class': 'note', text: note }) : null]),
+      el('span', { 'class': 'pr', text: rp(it.price) }),
+      chevron()
+    ]));
+  });
+  winB.appendChild(list);
+  winB.appendChild(el('button', { 'class': 'btn addbtn', onclick: function () { openItem(-1); }, text: '+ Add item' }));
+  app.appendChild(winB);
+}
+
+function locked() { if (S.saved) { toast('Already saved to the sheet. Undo save first to make changes.'); return true; } return false; }
+
+function openSheet() { try { Telegram.WebApp.BackButton.show(); } catch (e) {} applyInsets(); document.getElementById('dim').classList.add('open'); document.getElementById('sheet').classList.add('open'); }
+function sheetHead(sh, title, extra) {
+  sh.appendChild(el('div', { 'class': 'shead' }, [
+    el('button', { 'class': 'btn back', onclick: closeItem, text: '◀ Back' }),
+    el('h2', { id: 'shTitle', text: title }),
+    extra ? el('span', { 'class': 'cap', text: extra }) : null
+  ]));
+}
+function sheetParts(title, extra) {
+  var sh = document.getElementById('sheet');
+  var keep = sh.querySelector('.sbody'), top = keep ? keep.scrollTop : 0;
+  sh.innerHTML = '';
+  sheetHead(sh, title, extra);
+  var body = el('div', { 'class': 'sbody' }), foot = el('div', { 'class': 'sfoot' });
+  sh.appendChild(body); sh.appendChild(foot);
+  setTimeout(function () { body.scrollTop = top; }, 0);
+  return { body: body, foot: foot };
+}
+
+/* ---------- paid by ---------- */
+function openPayer() {
+  if (locked()) return;
+  var P = sheetParts('Paid by');
+  var box = el('div', { 'class': 'opts' });
+  S.payers.forEach(function (name) {
+    var on = name === S.payer;
+    box.appendChild(el('button', { 'aria-pressed': on ? 'true' : 'false', onclick: function () {
+      S.payer = name;
+      if (T) payerIdx = Math.max(0, T.payers.indexOf(name));
+      closeItem(); changed();
+    } }, [el('span', { 'class': 'cur', 'aria-hidden': 'true', text: on ? '▶' : '' }), el('span', { text: payerName(name) })]));
+  });
+  P.body.appendChild(box);
+  P.foot.remove();
+  openSheet();
+}
+
+/* ---------- restaurant name ---------- */
+function openName() {
+  if (locked()) return;
+  var P = sheetParts('Restaurant');
+  var inp = el('input', { value: S.merchant || '', 'aria-label': 'Restaurant name', placeholder: 'Restaurant name' });
+  P.body.appendChild(el('div', { 'class': 'fields' }, [el('label', { 'class': 'cap full' }, ['Name', inp])]));
+  P.foot.appendChild(el('div', { 'class': 'savebar' }, [el('button', { 'class': 'btn yel', onclick: function () {
+    S.merchant = inp.value.trim().slice(0, 60); closeItem(); changed();
+  }, text: 'Save' })]));
+  openSheet();
+  setTimeout(function () { inp.focus(); }, 50);
+}
+
+/* ---------- item sheet ---------- */
+var D = null, DI = -1; // draft item; DI = -1 means a new item
+
+function openItem(i) {
+  if (locked()) return;
+  DI = i;
+  if (i < 0) {
+    var first = colorOrder()[0] || 'green';
+    D = { name: '', qty: 1, price: 0, color: first, even: false, counts: {}, added: true };
+    colorOrder().concat(['none']).forEach(function (k) { D.counts[k] = 0; });
+    D.counts[first] = 1;
+  } else {
+    var it = S.items[i];
+    D = { name: it.name, qty: it.qty, price: it.price, color: it.color, even: !!it.even, counts: {}, added: !!it.added, oi: it.oi };
+    colorOrder().concat(['none']).forEach(function (k) { D.counts[k] = 0; });
+    if (it.alloc) Object.keys(it.alloc).forEach(function (k) { D.counts[k] = it.alloc[k]; });
+    D.counts[it.color] = (D.counts[it.color] || 0) + (it.qty - allocAssigned_(it));
+  }
+  renderSheet();
+  openSheet();
+}
+function closeItem() {
+  try { Telegram.WebApp.BackButton.hide(); } catch (e) {}
+  document.getElementById('dim').classList.remove('open');
+  var sh = document.getElementById('sheet');
+  sh.classList.remove('open');
+  sh.innerHTML = '';
+  D = null; DI = -1;
+}
+function people() { return colorOrder(); } // receipt order
+function countSum() { return Object.keys(D.counts).reduce(function (s, k) { return s + D.counts[k]; }, 0); }
+
+function renderSheet() {
+  var P = sheetParts(DI < 0 ? 'New item' : 'Edit item', DI < 0 ? '' : (DI + 1) + ' / ' + S.items.length);
+  var unitLabel = el('span', { text: D.qty > 1 ? rp(D.price / D.qty) + ' / portion' : '' });
+
+  var name = el('input', { value: D.name, 'aria-label': 'Name', placeholder: 'e.g. Iced tea', oninput: function (e) { D.name = e.target.value; } });
+  var qty = el('input', { value: String(D.qty), inputmode: 'numeric', 'aria-label': 'Qty',
+    onchange: function (e) {
+      var q = Math.max(1, Math.min(99, parseInt(e.target.value.replace(/\D/g, ''), 10) || 1));
+      if (q !== D.qty) { D.qty = q; Object.keys(D.counts).forEach(function (k) { D.counts[k] = 0; }); D.counts[D.color] = q; }
+      renderSheet();
+    } });
+  var price = el('input', { value: D.price ? dots(D.price) : '', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Line total in rupiah',
+    oninput: function (e) {
+      var digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 12);
+      D.price = parseInt(digits, 10) || 0;
+      e.target.value = digits ? dots(D.price) : '';
+      try { e.target.setSelectionRange(e.target.value.length, e.target.value.length); } catch (x) {}
+      unitLabel.textContent = D.qty > 1 ? rp(D.price / D.qty) + ' / portion' : '';
+    } });
+  P.body.appendChild(el('div', { 'class': 'fields' }, [
+    el('label', { 'class': 'cap' }, ['Name', name]),
+    el('label', { 'class': 'cap' }, ['Qty', qty]),
+    el('label', { 'class': 'cap full' }, ['Line total (all portions)', el('span', { 'class': 'money' }, [el('span', { 'aria-hidden': 'true', text: 'Rp' }), price])])
+  ]));
+
+  if (D.even) {
+    P.body.appendChild(el('div', { 'class': 'status', style: 'color:#8A5428', text: 'This item is split evenly across everyone on the receipt.' }));
+  } else if (D.qty === 1) {
+    P.body.appendChild(el('div', { 'class': 'sect cap', text: 'Belongs to' }));
+    var chips = el('div', { 'class': 'chips' });
+    people().concat(['none']).forEach(function (k) {
+      chips.appendChild(el('button', { 'class': 'btn' + (D.color === k ? ' on' : ''), 'aria-pressed': D.color === k ? 'true' : 'false',
+        onclick: function () { D.color = k; Object.keys(D.counts).forEach(function (x) { D.counts[x] = 0; }); D.counts[k] = 1; renderSheet(); } },
+        [sq(k), el('span', { text: personName(k) })]));
+    });
+    P.body.appendChild(chips);
+  } else {
+    P.body.appendChild(el('div', { 'class': 'sect cap' }, [el('span', { text: 'Portions' }), unitLabel]));
+    var list = el('div', { 'class': 'list' });
+    people().forEach(function (k) {
+      list.appendChild(el('div', { 'class': 'line' }, [
+        sq(k), el('span', { 'class': 'grow', text: personName(k) }),
+        el('div', { 'class': 'step' }, [
+          el('button', { 'class': 'btn', 'aria-label': 'Remove a portion for ' + personName(k), onclick: function () { if (D.counts[k] > 0) { D.counts[k]--; renderSheet(); } }, text: '−' }),
+          el('span', { text: String(D.counts[k] || 0) }),
+          el('button', { 'class': 'btn', 'aria-label': 'Add a portion for ' + personName(k), onclick: function () { if (countSum() < D.qty) { D.counts[k] = (D.counts[k] || 0) + 1; renderSheet(); } else toast('All ' + D.qty + ' portions are assigned. Remove one from someone else first.'); }, text: '+' })
+        ])
+      ]));
+    });
+    P.body.appendChild(list);
+    var sum = countSum();
+    P.body.appendChild(el('div', { 'class': 'status', style: 'color:' + (sum === D.qty ? '#2E7D32' : '#B3261E'),
+      text: sum + ' / ' + D.qty + ' portions assigned' + (sum === D.qty ? '' : ' (assign all portions first)') }));
+  }
+  if (DI >= 0) P.body.appendChild(el('button', { 'class': 'del', onclick: deleteItem, text: 'Delete this item' }));
+
+  P.foot.appendChild(el('div', { 'class': 'pair' }, [
+    el('button', { 'class': 'btn' + (D.even ? ' on' : ''), 'aria-pressed': D.even ? 'true' : 'false', onclick: function () { D.even = !D.even; renderSheet(); }, text: 'Split evenly' }),
+    el('button', { 'class': 'btn', onclick: resetItem, text: 'Reset' })
+  ]));
+  P.foot.appendChild(el('div', { 'class': 'savebar' }, [el('button', { 'class': 'btn yel', onclick: applyItem, text: DI < 0 ? 'Add' : 'Save' })]));
+  if (DI < 0 && !D.name) setTimeout(function () { name.focus(); }, 50);
+}
+
+function resetItem() {
+  if (DI < 0) { openItem(-1); return; }
+  var cur = S.items[DI], o = cur.oi != null && S.orig && S.orig[cur.oi];
+  var base = o || S.items[DI];
+  D = { name: base.name, qty: base.qty, price: base.price, color: base.color, even: false, counts: {}, added: !!cur.added, oi: cur.oi };
+  colorOrder().concat(['none']).forEach(function (k) { D.counts[k] = 0; });
+  D.counts[base.color] = base.qty;
+  renderSheet();
+}
+
+function deleteItem() {
+  if (S.items.length <= 1) { toast('A receipt needs at least 1 item.'); return; }
+  if (!window.confirmDel) { window.confirmDel = DI; toast('Tap "Delete this item" again to confirm.'); setTimeout(function () { window.confirmDel = null; }, 3000); return; }
+  if (window.confirmDel !== DI) return;
+  window.confirmDel = null;
+  S.items.splice(DI, 1);
+  closeItem(); changed();
+}
+
+function applyItem() {
+  if (!D) return;
+  var nm = (D.name || '').trim();
+  if (DI < 0 && !nm) { toast('Give the item a name first.'); return; }
+  if (DI < 0 && !(D.price > 0)) { toast('Enter the price first.'); return; }
+  var it = { name: nm || 'Item', qty: D.qty, price: D.price, color: D.color };
+  if (D.added) it.added = true;
+  if (D.oi != null) it.oi = D.oi;
+  if (D.even) it.even = true;
+  else if (D.qty > 1) {
+    if (countSum() !== D.qty) { toast('Assign all ' + D.qty + ' portions first (now ' + countSum() + ').'); return; }
+    // owner = color with the most portions, the rest go to alloc
+    var owner = null;
+    Object.keys(D.counts).forEach(function (k) { if (D.counts[k] > 0 && (owner === null || D.counts[k] > D.counts[owner])) owner = k; });
+    it.color = owner || D.color;
+    var alloc = {};
+    Object.keys(D.counts).forEach(function (k) { if (k !== it.color && k !== 'none' && D.counts[k] > 0) alloc[k] = D.counts[k]; });
+    if (D.counts.none > 0 && it.color !== 'none') { toast("No-color portions can't be split. Pick a person."); return; }
+    if (Object.keys(alloc).length) it.alloc = alloc;
+  }
+  if (DI < 0) S.items.push(it); else S.items[DI] = it;
+  closeItem();
+  changed();
+}
+
+/* ---------- sync with server ---------- */
+function changed() {
+  render();
+  syncState = 'saving';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () { flush(); }, 600);
+}
+function flush(done) {
+  clearTimeout(saveTimer);
+  if (!syncState) { if (done) done(); return; }
+  google.script.run
+    .withSuccessHandler(function (st) { S.saved = st.saved; S.payer = st.payer; S.payers = st.payers; syncState = ''; render(); if (done) done(); })
+    .withFailureHandler(function (err) { syncState = ''; toast(err.message || String(err)); render(); })
+    .apiUpdate(BOOT.id, BOOT.token, { items: S.items, splitNone: S.splitNone, payer: S.payer, merchant: S.merchant });
+}
+function saveTrip() {
+  if (busy) return;
+  busy = true; render();
+  var go = function () {
+    google.script.run
+      .withSuccessHandler(function (st) { busy = false; S = Object.assign(S, st); render(); toast('Saved to the ' + T.label + ' sheet.'); })
+      .withFailureHandler(function (err) { busy = false; render(); toast(err.message || String(err)); })
+      .apiSave(BOOT.id, BOOT.token, payerIdx);
+  };
+  if (syncState) flush(go); else go();
+}
+function undoSave() {
+  if (busy) return;
+  busy = true;
+  google.script.run
+    .withSuccessHandler(function (st) { busy = false; S = Object.assign(S, st); render(); toast('Row removed from the sheet.'); })
+    .withFailureHandler(function (err) { busy = false; toast(err.message || String(err)); })
+    .apiUndo(BOOT.id, BOOT.token);
+}
+
+document.getElementById('dim').addEventListener('click', closeItem);
+try { Telegram.WebApp.BackButton.onClick(closeItem); } catch (e) {}
+render();
+}
+
+(function () {
+  if (!BOOT.id || !BOOT.token || !Q.get('a')) { showMessage('Open this from the Buka editor button in Mr. Split.'); return; }
+  showMessage('Loading receipt...');
+  fetch(API + '?api=boot&r=' + encodeURIComponent(BOOT.id) + '&t=' + encodeURIComponent(BOOT.token))
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      if (!j.ok) { showMessage(j.error || 'This link is no longer valid.'); return; }
+      (0, eval)(j.shared);          // COLORS, compute_ and friends, straight from the bot so the math always matches
+      BOOT.state = j.boot.state; BOOT.trip = j.boot.trip;
+      MAIN();
+    })
+    .catch(function () { showMessage('Could not reach Mr. Split. Check your connection and open it again.'); });
+})();
+</script>
+</body>
+</html>
