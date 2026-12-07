@@ -475,9 +475,24 @@ function codeForm(app) {
 /* ---------- scanning: ticket + polling, so a dropped connection doesn't lose the scan ---------- */
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function scanFlow(f, code) {
+  // Gemini is sometimes overloaded: try again by itself a few times before showing an error
+  var tries = 0;
+  function attempt() {
+    tries++;
+    return scanOnce(f, code, tries > 1).catch(function (e) {
+      if (tries < 3 && /busy|quota is used up|connection/i.test(e.message || '')) {
+        var line = document.querySelector('#loadov .loadline'); if (line) line.textContent = 'Mr. Split is busy, trying again (' + (tries + 1) + '/3)...';
+        return sleep(6000 * tries).then(attempt);
+      }
+      throw e;
+    });
+  }
+  return attempt();
+}
+function scanOnce(f, code, again) {
   var job = (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).slice(0, 20);
   var t0 = Date.now(), done = false, postErr = null, sent = false;
-  showLoading();
+  if (!again) showLoading();
   var isPdf = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name || '');
   // send the original photo untouched when it's small enough, so nothing gets blurrier than what the camera took
   var asIs = isPdf || (/^image\/(jpeg|png|webp)$/.test(f.type) && f.size <= 3.5 * 1024 * 1024);
