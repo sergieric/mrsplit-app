@@ -134,6 +134,7 @@ body{padding-top:var(--st, 0px)}
 .opts .cur{width:14px}
 label.btn{cursor:pointer;display:block;text-align:center}
 .btn.busy{opacity:.7;pointer-events:none}
+.btn.arm{background:#D9283C;color:#fff;font-size:22px;white-space:nowrap}
 .toast{position:fixed;left:50%;top:calc(var(--st, 0px) + 12px);transform:translateX(-50%);width:min(94vw, 480px);text-align:center;line-height:1.15;background:var(--fill);border:3px solid var(--dark);box-shadow:inset 0 0 0 3px var(--frame);
   padding:10px 14px;font-size:22px;max-width:92%;display:none;z-index:9}
 
@@ -328,7 +329,20 @@ function home() {
     open.querySelector('.nm').style.fontSize = '26px'; open.querySelector('.note').style.display = 'block';
     open.addEventListener('click', function () { openReceipt(x.r, x.t); });
     var del = node('button', 'btn'); del.textContent = '✕'; del.style.width = '44px'; del.style.padding = '6px 0'; del.setAttribute('aria-label', 'Remove from list');
-    del.addEventListener('click', function () { var l = recent(); l.splice(i, 1); saveRecent(l); home(); });
+    del.setAttribute('data-sfx', 'tap');
+    del.addEventListener('click', function () {
+      if (!del.classList.contains('arm')) {            // first tap: ask to confirm
+        del.classList.add('arm'); del.textContent = 'Remove?'; del.style.width = 'auto'; del.style.padding = '6px 10px';
+        del.setAttribute('aria-label', 'Tap again to remove ' + (x.m || 'receipt')); del.setAttribute('data-sfx', 'error');
+        clearTimeout(del.t); del.t = setTimeout(function () {
+          del.classList.remove('arm'); del.textContent = '✕'; del.style.width = '44px'; del.style.padding = '6px 0';
+          del.setAttribute('aria-label', 'Remove from list'); del.setAttribute('data-sfx', 'tap');
+        }, 3000);
+        return;
+      }
+      SFX.play('delete');
+      var l = recent().filter(function (y) { return y.r !== x.r; }); saveRecent(l); home();
+    });
     row.appendChild(open); row.appendChild(del); win.appendChild(row);
   });
   app.appendChild(win);
