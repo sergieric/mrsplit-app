@@ -103,6 +103,12 @@ input:focus{outline:none;border-color:var(--dark)}
 .h1btn{display:flex;align-items:center;gap:8px;text-align:left}
 .pen{font-size:20px;color:var(--frameD)}
 .addbtn{margin-top:10px;font-size:22px}
+.names{width:auto;padding:6px 12px;font-size:20px}
+.prow{display:flex;align-items:center;gap:10px;padding:6px 16px}
+.prow input{flex:1}
+.prow .x{width:44px;padding:6px 0;font-size:22px}
+.prow .x[disabled]{opacity:.35}
+.hint{padding:8px 16px 0;font-size:20px;color:var(--soft)}
 .del{display:block;margin:12px auto 0;font-size:20px;color:#B3261E;text-decoration:underline;padding:6px 10px}
 body{padding-top:var(--st, 0px)}
 .opts{display:flex;flex-direction:column;padding:6px 16px 0}
@@ -150,9 +156,11 @@ function showMessage(msg) {
 
 function MAIN() {
 var S = BOOT.state, T = BOOT.trip;
-var HEX = { green: '#3FB950', red: '#E5393E', blue: '#3F7DE0', black: '#2A1A10', none: '#FFF3DC' };
-var EN = { green: 'Green', red: 'Red', blue: 'Blue', black: 'Black', none: 'No color' };
-var EN_LABEL = { Hijau: 'Green', Merah: 'Red', Biru: 'Blue', Hitam: 'Black' }; // nama payer di mode warna
+var HEX = { green: '#3FB950', red: '#E5393E', blue: '#3F7DE0', black: '#2A1A10', purple: '#9B5DE5', orange: '#F28C28', yellow: '#F5D02E', brown: '#8B5A2B', none: '#FFF3DC' };
+var EN = { green: 'Green', red: 'Red', blue: 'Blue', black: 'Black', purple: 'Purple', orange: 'Orange', yellow: 'Yellow', brown: 'Brown', none: 'Unassigned' };
+var PEN = ['green', 'red', 'blue', 'black'];
+S.names = S.names || {};
+var EN_LABEL = { Hijau: 'Green', Merah: 'Red', Biru: 'Blue', Hitam: 'Black', Ungu: 'Purple', Oranye: 'Orange', Kuning: 'Yellow', Coklat: 'Brown' }; // nama payer di mode warna
 S.items.forEach(function (it, i) { if (!it.added && it.oi == null) it.oi = i; }); // link to original (for Reset)
 var payerIdx = T ? Math.max(0, T.payers.indexOf(S.payer || T.defaultPayer)) : 0;
 var busy = false, saveTimer = null, syncState = '';
@@ -196,14 +204,15 @@ function personName(color) {
     for (var i = 0; i < T.people.length; i++) if (T.people[i].color === color) return T.people[i].name;
     if (color === T.shared) return 'Shared';
   }
-  return EN[color] || 'No color';
+  return (S.names && S.names[color]) || EN[color] || 'Unassigned';
 }
 function payerName(p) { return EN_LABEL[p] || p; }
 function colorOrder() {
   var seen = {}, out = [];
   function add(k) { if (k && k !== 'none' && !seen[k]) { seen[k] = true; out.push(k); } }
   S.items.forEach(function (it) { add(it.color); if (it.alloc) Object.keys(it.alloc).forEach(add); });
-  COLORS.forEach(function (c) { add(c.key); });
+  Object.keys(S.names || {}).forEach(add);
+  if (T || !Object.keys(S.names || {}).length) PEN.forEach(add);
   return out;
 }
 var PAL = { k: '#3B1806', y: '#FFD43B', o: '#C98A10', w: '#FFF6C8', g: '#3FB950', r: '#E5393E', b: '#3F7DE0', p: '#FFF3DC', d: '#9C4A14' };
@@ -267,7 +276,8 @@ function render() {
 
   // Split
   var winA = el('div', { 'class': 'win' });
-  winA.appendChild(el('div', { 'class': 'ttl' }, [sprite('party', 3), el('span', { text: 'Split' })]));
+  winA.appendChild(el('div', { 'class': 'ttl' }, [sprite('party', 3), el('span', { style: 'flex:1', text: 'Split' }),
+    T ? null : el('button', { 'class': 'btn names', onclick: function () { openPeople(false); }, text: '✎ Names' })]));
   var shares = el('div', { 'class': 'list' });
   if (T) {
     var ts = tripShares_(S, T, T.payers[payerIdx]);
@@ -286,11 +296,11 @@ function render() {
       shares.appendChild(shareRow(k, personName(k), c.after[k], c.total));
     });
   }
-  if (c.none > 0 && !S.splitNone) shares.appendChild(shareRow('none', 'No color', c.after.none, c.total));
+  if (c.none > 0 && !S.splitNone) shares.appendChild(shareRow('none', 'Unassigned', c.after.none, c.total));
   winA.appendChild(shares);
   if (c.none > 0) {
     winA.appendChild(el('button', { 'class': 'btn toggle', onclick: function () { if (locked()) return; S.splitNone = !S.splitNone; changed(); },
-      text: S.splitNone ? "Don't split no-color items" : 'Split no-color items evenly' }));
+      text: S.splitNone ? "Don't split unassigned items" : 'Split unassigned items evenly' }));
   }
   app.appendChild(winA);
   if (Math.abs(c.itemsSum - c.subtotal) > 1) {
@@ -358,6 +368,38 @@ function openPayer() {
   });
   P.body.appendChild(box);
   P.foot.remove();
+  openSheet();
+}
+
+/* ---------- people (names per color) ---------- */
+function openPeople(first) {
+  if (locked()) return;
+  var used = {}; S.items.forEach(function (it) { used[it.color] = 1; if (it.alloc) Object.keys(it.alloc).forEach(function (k) { used[k] = 1; }); });
+  var rows = [];
+  colorOrder().forEach(function (k) { rows.push({ key: k, name: S.names[k] || '' }); });
+  if (!Object.keys(S.names).length) {               // suggest last names used in this chat
+    var last = S.lastNames || {};
+    rows.forEach(function (r) { if (!r.name && last[r.key]) r.name = last[r.key]; });
+    Object.keys(last).forEach(function (k) { if (!rows.some(function (r) { return r.key === k; }) && HEX[k]) rows.push({ key: k, name: last[k] }); });
+  }
+  function draw() {
+    var P = sheetParts(first ? "Who's splitting?" : 'Names');
+    if (first) P.body.appendChild(el('div', { 'class': 'hint', text: 'Add everyone on this receipt, then tap each order to pick who had it.' }));
+    rows.forEach(function (r, i) {
+      var inp = el('input', { value: r.name, placeholder: EN[r.key], 'aria-label': 'Name for ' + EN[r.key], oninput: function (e) { r.name = e.target.value; } });
+      P.body.appendChild(el('div', { 'class': 'prow' }, [sq(r.key), inp,
+        el('button', { 'class': 'btn x', 'aria-label': 'Remove ' + (r.name || EN[r.key]), disabled: used[r.key] ? 'disabled' : null,
+          onclick: function () { rows.splice(i, 1); draw(); }, text: '✕' })]));
+    });
+    var free = COLORS.map(function (c) { return c.key; }).filter(function (k) { return !rows.some(function (r) { return r.key === k; }); });
+    if (free.length) P.body.appendChild(el('div', { style: 'padding:8px 16px 0' }, [el('button', { 'class': 'btn', onclick: function () { rows.push({ key: free[0], name: '' }); draw(); setTimeout(function () { var ins = document.querySelectorAll('#sheet .prow input'); if (ins.length) ins[ins.length - 1].focus(); }, 30); }, text: '+ Add person' })]));
+    P.foot.appendChild(el('div', { 'class': 'savebar' }, [el('button', { 'class': 'btn yel', onclick: function () {
+      var nm = {};
+      rows.forEach(function (r) { var v = (r.name || '').trim().slice(0, 20); if (v) nm[r.key] = v; });
+      S.names = nm; S.peopleAsked = true; closeItem(); changed();
+    }, text: 'Save' })]));
+  }
+  draw();
   openSheet();
 }
 
@@ -462,14 +504,14 @@ function renderSheet() {
         el('div', { 'class': 'step' }, [
           el('button', { 'class': 'btn', 'aria-label': 'Remove a portion for ' + personName(k), onclick: function () { if (D.counts[k] > 0) { D.counts[k]--; renderSheet(); } }, text: '−' }),
           el('span', { text: String(D.counts[k] || 0) }),
-          el('button', { 'class': 'btn', 'aria-label': 'Add a portion for ' + personName(k), onclick: function () { if (countSum() < D.qty) { D.counts[k] = (D.counts[k] || 0) + 1; renderSheet(); } else toast('All ' + D.qty + ' portions are assigned. Remove one from someone else first.'); }, text: '+' })
+          el('button', { 'class': 'btn', 'aria-label': 'Add a portion for ' + personName(k), onclick: function () { if (countSum() < D.qty) { D.counts[k] = (D.counts[k] || 0) + 1; renderSheet(); } else if (D.counts.none > 0) { D.counts.none--; D.counts[k] = (D.counts[k] || 0) + 1; renderSheet(); } else toast('All ' + D.qty + ' portions are assigned. Remove one from someone else first.'); }, text: '+' })
         ])
       ]));
     });
     P.body.appendChild(list);
-    var sum = countSum();
-    P.body.appendChild(el('div', { 'class': 'status', style: 'color:' + (sum === D.qty ? '#2E7D32' : '#B3261E'),
-      text: sum + ' / ' + D.qty + ' portions assigned' + (sum === D.qty ? '' : ' (assign all portions first)') }));
+    var sum = countSum() - (D.counts.none || 0);
+    P.body.appendChild(el('div', { 'class': 'status', style: 'color:' + (sum === D.qty ? '#2E7D32' : sum === 0 ? '#8A5428' : '#B3261E'),
+      text: sum + ' / ' + D.qty + ' portions assigned' + (sum === D.qty || sum === 0 ? '' : ' (assign the rest too)') }));
   }
   if (DI >= 0) P.body.appendChild(el('button', { 'class': 'del', onclick: deleteItem, text: 'Delete this item' }));
 
@@ -510,6 +552,8 @@ function applyItem() {
   if (D.oi != null) it.oi = D.oi;
   if (D.even) it.even = true;
   else if (D.qty > 1) {
+    var un = D.counts.none || 0, given = countSum() - un;
+    if (given > 0 && given + un === D.qty && un > 0) { toast('Assign all ' + D.qty + ' portions first (' + un + ' still unassigned).'); return; }
     if (countSum() !== D.qty) { toast('Assign all ' + D.qty + ' portions first (now ' + countSum() + ').'); return; }
     // owner = color with the most portions, the rest go to alloc
     var owner = null;
@@ -538,7 +582,7 @@ function flush(done) {
   google.script.run
     .withSuccessHandler(function (st) { S.saved = st.saved; S.payer = st.payer; S.payers = st.payers; syncState = ''; render(); if (done) done(); })
     .withFailureHandler(function (err) { syncState = ''; toast(err.message || String(err)); render(); })
-    .apiUpdate(BOOT.id, BOOT.token, { items: S.items, splitNone: S.splitNone, payer: S.payer, merchant: S.merchant });
+    .apiUpdate(BOOT.id, BOOT.token, { items: S.items, splitNone: S.splitNone, payer: S.payer, merchant: S.merchant, names: S.names });
 }
 function saveTrip() {
   if (busy) return;
@@ -562,6 +606,7 @@ function undoSave() {
 
 document.getElementById('dim').addEventListener('click', closeItem);
 try { Telegram.WebApp.BackButton.onClick(closeItem); } catch (e) {}
+if (!T && !Object.keys(S.names).length && S.items.every(function (it) { return it.color === 'none'; })) setTimeout(function () { openPeople(true); }, 300);
 render();
 }
 
