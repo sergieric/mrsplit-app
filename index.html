@@ -163,7 +163,7 @@ b,strong,h1,h2{font-weight:400}
 /* Mr. Split. Data lives in the bot's Apps Script; this page only shows and edits it. */
 var Q = new URLSearchParams(location.search);
 /* auto-update: phones keep an old copy of the page for a while, so check for a newer build on every open */
-var BUILD = '20261207231936';
+var BUILD = '20261208110516';
 (function () {
   try {
     fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -254,6 +254,7 @@ var SFX = (function () {
   return {
     play: function (name) { if (name === 'none' || !on || !ac()) return; try { (S[name] || S.tap)(); } catch (e) {} },
     context: function () { ac(); return ctx; },
+    sleep: function () { if (ctx && ctx.suspend && ctx.state === 'running') { try { ctx.suspend(); } catch (e) {} } },
     on: function () { return on; },
     toggle: function () { on = !on; ls('ms_sound', on ? null : 'off'); if (on) this.play('confirm'); return on; }
   };
@@ -358,7 +359,20 @@ var MUSIC = (function () {
   }
   // browsers only allow sound after a tap, so music starts on the first tap
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { if (on && !document.hidden) start(); }, true); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else if (on && ctx) start(); });
+  // leaving the app: cut sound at once and throw away notes already queued, so nothing
+  // half-played is left to "ding" when the phone resumes the audio later
+  function hush() {
+    playing = false; clearInterval(timer);
+    if (out) { try { out.gain.cancelScheduledValues(0); out.gain.value = 0; out.disconnect(); } catch (e) {} out = null; }
+    SFX.sleep();
+  }
+  function wake() {
+    if (!on || !ctx || playing) return;
+    try { Promise.resolve(ctx.resume()).then(function () { if (!document.hidden) start(); }); } catch (e) { start(); }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) hush(); else wake(); });
+  window.addEventListener('pagehide', hush);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) wake(); });
   return {
     on: function () { return on; },
     toggle: function () { on = !on; ls('ms_music', on ? 'on' : null); if (on) start(); else stop(); return on; }
@@ -725,6 +739,7 @@ function colorOrder() {
   function add(k) { if (k && k !== 'none' && !seen[k]) { seen[k] = true; out.push(k); } }
   S.items.forEach(function (it) { add(it.color); if (it.alloc) Object.keys(it.alloc).forEach(add); if (it.units) it.units.forEach(function (u) { u.forEach(add); }); });
   Object.keys(S.names || {}).forEach(add);
+  if (S.splitNone && S.splitWho) S.splitWho.forEach(add);
   if (T || !Object.keys(S.names || {}).length) PEN.forEach(add);
   return out;
 }
@@ -813,8 +828,13 @@ function render() {
   if (c.none > 0 && !S.splitNone) shares.appendChild(shareRow('none', 'Unassigned', c.after.none, c.total));
   winA.appendChild(shares);
   if (c.none > 0) {
-    winA.appendChild(el('button', { 'class': 'btn toggle', onclick: function () { if (locked()) return; S.splitNone = !S.splitNone; changed(); },
-      text: S.splitNone ? "Don't split unassigned items" : 'Split unassigned items evenly' }));
+    if (S.splitNone && !T) {
+      var tg = splitTargets(c);
+      if (tg.length) winA.appendChild(el('div', { 'class': 'hint', style: 'padding:8px 0 0',
+        text: 'Unassigned ' + rp(c.none * c.factor) + ' ÷ ' + tg.length + ' = ' + rp(c.none * c.factor / tg.length) + ' each (' + tg.map(personName).join(', ') + ')' }));
+    }
+    winA.appendChild(el('button', { 'class': 'btn toggle', onclick: function () { if (locked()) return; if (T) { S.splitNone = !S.splitNone; changed(); } else openSplitWho(); },
+      text: S.splitNone ? (T ? "Don't split unassigned items" : "Change who's splitting") : 'Split unassigned items evenly' }));
   }
   app.appendChild(winA);
   if (Math.abs(c.itemsSum - c.subtotal) > 1) {
@@ -890,10 +910,71 @@ function openPayer() {
   openSheet();
 }
 
+/* ---------- split unassigned items: pick who's in ---------- */
+// people who share the unassigned items (the chosen list, or everyone on the receipt)
+function splitTargets(c) {
+  if (S.splitWho && S.splitWho.length) return S.splitWho.slice();
+  return colorOrder().filter(function (k) { return (c.base[k] > 0) || (S.names && S.names[k]); });
+}
+function openSplitWho() {
+  if (locked()) return;
+  var c = compute_(S), amount = c.none * c.factor;
+  var used = {}; S.items.forEach(function (it) { if (it.even) return; var sh = itemShares_(it); Object.keys(sh).forEach(function (k) { if (k !== 'none' && sh[k] > 0) used[k] = 1; }); });
+  var rows = colorOrder().map(function (k) { return { key: k, name: (S.names && S.names[k]) || '' }; });
+  if (!rows.length) {                               // nobody yet: suggest the names used last time
+    var last = S.lastNames || {};
+    try { if (!Object.keys(last).length) last = JSON.parse(ls('ms_names') || '{}') || {}; } catch (e) { last = {}; }
+    Object.keys(last).forEach(function (k) { if (HEX[k] && k !== 'none') rows.push({ key: k, name: last[k] }); });
+  }
+  if (!rows.length) rows = [{ key: 'green', name: '' }, { key: 'red', name: '' }];
+  var on = {};
+  var pre = (S.splitNone && S.splitWho && S.splitWho.length) ? S.splitWho : rows.map(function (r) { return r.key; });
+  pre.forEach(function (k) { on[k] = true; });
+  function count() { return rows.filter(function (r) { return on[r.key]; }).length; }
+  function draw() {
+    var P = sheetParts("Who's splitting?");
+    P.body.appendChild(el('div', { 'class': 'hint', text: 'Tick everyone who shares the unassigned items. Tap a name to change it.' }));
+    rows.forEach(function (r, i) {
+      var inp = el('input', { value: r.name, placeholder: EN[r.key], 'aria-label': 'Name for ' + EN[r.key], oninput: function (e) { r.name = e.target.value; } });
+      P.body.appendChild(el('div', { 'class': 'prow' }, [
+        el('button', { 'class': 'btn x' + (on[r.key] ? ' on' : ''), 'aria-pressed': on[r.key] ? 'true' : 'false', 'aria-label': (on[r.key] ? 'Remove ' : 'Add ') + (r.name || EN[r.key]) + ' from the split',
+          onclick: function () { on[r.key] = !on[r.key]; draw(); }, text: on[r.key] ? '✓' : '' }),
+        sq(r.key), inp,
+        el('button', { 'class': 'btn x', 'aria-label': 'Delete ' + (r.name || EN[r.key]), disabled: used[r.key] ? 'disabled' : null,
+          onclick: function () { delete on[r.key]; rows.splice(i, 1); draw(); }, text: '✕' })]));
+    });
+    var free = COLORS.map(function (x) { return x.key; }).filter(function (k) { return !rows.some(function (r) { return r.key === k; }); });
+    if (free.length) P.body.appendChild(el('div', { style: 'padding:8px 16px 0' }, [el('button', { 'class': 'btn', onclick: function () {
+      rows.push({ key: free[0], name: '' }); on[free[0]] = true; draw();
+      setTimeout(function () { var ins = document.querySelectorAll('#sheet .prow input'); if (ins.length) ins[ins.length - 1].focus(); }, 30);
+    }, text: '+ Add person' })]));
+    var n = count();
+    P.foot.appendChild(el('div', { 'class': 'status', style: 'text-align:center;font-size:26px',
+      text: n ? rp(amount) + ' ÷ ' + n + ' = ' + rp(amount / n) + ' each' : 'Tick at least 1 person' }));
+    var bar = el('div', { 'class': 'savebar' }, [el('button', { 'class': 'btn yel', disabled: n ? null : 'disabled', onclick: function () {
+      var nm = {};
+      Object.keys(S.names || {}).forEach(function (k) { if (rows.some(function (r) { return r.key === k; })) nm[k] = S.names[k]; });
+      rows.forEach(function (r) { var v = (r.name || '').trim().slice(0, 20); if (v) nm[r.key] = v; else delete nm[r.key]; });
+      S.names = nm;
+      try { if (Object.keys(nm).length) ls('ms_names', JSON.stringify(nm)); } catch (e) {}
+      S.splitWho = rows.filter(function (r) { return on[r.key]; }).map(function (r) { return r.key; });
+      S.splitNone = true;
+      closeItem(); changed();
+    }, text: n ? 'Split between ' + n : 'Split' })]);
+    if (S.splitNone) bar.appendChild(el('button', { 'class': 'btn', style: 'margin-top:10px', onclick: function () {
+      S.splitNone = false; S.splitWho = null; closeItem(); changed();
+    }, text: "Don't split" }));
+    P.foot.appendChild(bar);
+  }
+  draw();
+  openSheet();
+}
+
 /* ---------- share (web) ---------- */
 function shareSummary() {
   var c = compute_(S), lines = ['🧾 ' + (S.merchant || S.label) + ' (' + S.date + ')', 'Total ' + rp(c.total), ''];
   var people = colorOrder().filter(function (k) { return c.after[k] > 0; });
+  var splitT = splitTargets(c).filter(function (k) { return people.indexOf(k) >= 0; });
   people.forEach(function (k) { lines.push(personName(k) + ': ' + rp(c.after[k])); });
   if (c.none > 0 && !S.splitNone) lines.push('Unassigned: ' + rp(c.after.none));
   lines.push('', 'Paid by ' + payerName(S.payer));
@@ -913,7 +994,7 @@ function shareSummary() {
     if (it.units && it.units.length === it.qty) {
       var g = {};
       it.units.forEach(function (u) {
-        if (!u.length) { if (S.splitNone) u = people; else return; }
+        if (!u.length) { if (S.splitNone) u = splitT; else return; }
         u.forEach(function (k) {
           var key = k + '|' + (u.length > 1 ? others(u, k) : '');
           g[key] = g[key] || { k: k, with: u.length > 1 ? others(u, k) : '', n: 0, v: 0 };
@@ -924,8 +1005,8 @@ function shareSummary() {
       return;
     }
     var sh = itemShares_(it);
-    if (sh.none > 0 && S.splitNone && people.length) {
-      people.forEach(function (k) { add(k, nm + (it.qty > 1 ? ' ×' + it.qty : '') + ' (shared with everyone)', sh.none / people.length); });
+    if (sh.none > 0 && S.splitNone && splitT.length) {
+      splitT.forEach(function (k) { add(k, nm + (it.qty > 1 ? ' ×' + it.qty : '') + (splitT.length > 1 ? ' (shared with ' + others(splitT, k) + ')' : ''), sh.none / splitT.length); });
       delete sh.none;
     }
     var who = Object.keys(sh).filter(function (k) { return k !== 'none' && sh[k] > 0.5; });
@@ -1162,7 +1243,7 @@ function flush(done) {
   google.script.run
     .withSuccessHandler(function (st) { S.saved = st.saved; S.payer = st.payer; S.payers = st.payers; syncState = ''; render(); if (done) done(); })
     .withFailureHandler(function (err) { syncState = ''; toast(err.message || String(err)); render(); })
-    .apiUpdate(BOOT.id, BOOT.token, { items: S.items, splitNone: S.splitNone, payer: S.payer, merchant: S.merchant, names: S.names });
+    .apiUpdate(BOOT.id, BOOT.token, { items: S.items, splitNone: S.splitNone, splitWho: S.splitWho || [], payer: S.payer, merchant: S.merchant, names: S.names });
 }
 function saveTrip() {
   if (busy) return;
