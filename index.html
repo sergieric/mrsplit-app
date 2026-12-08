@@ -135,6 +135,8 @@ body{padding-top:var(--st, 0px)}
 .opts button:last-child{border-bottom:0}
 .opts .cur{width:14px}
 label.btn{cursor:pointer;display:block;text-align:center}
+label.btn.picbtn{display:flex;align-items:center;justify-content:center;gap:14px}
+.picon{line-height:0;display:inline-block}
 .btn.busy{opacity:.7;pointer-events:none}
 .btn.arm{background:#D9283C;color:#fff;font-size:22px;white-space:nowrap}
 .loadov{position:fixed;inset:0;z-index:20;background:rgba(20,10,30,.82);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -161,7 +163,7 @@ b,strong,h1,h2{font-weight:400}
 /* Mr. Split. Data lives in the bot's Apps Script; this page only shows and edits it. */
 var Q = new URLSearchParams(location.search);
 /* auto-update: phones keep an old copy of the page for a while, so check for a newer build on every open */
-var BUILD = '20261207215152';
+var BUILD = '20261207231936';
 (function () {
   try {
     fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
@@ -279,8 +281,11 @@ document.addEventListener('click', function (e) {
 }, true);
 
 /* pixel icons: k outline, w white, y yellow, r red, g grey */
-var PIX = { k: '#3B1806', w: '#FFF6C8', y: '#FFD43B', r: '#D9283C', g: '#B89B78', d: '#9C4A14' };
+var PIX = { k: '#3B1806', w: '#FFF6C8', y: '#FFD43B', r: '#D9283C', g: '#B89B78', d: '#9C4A14', b: '#6EC1F0', G: '#5DBB4B', s: '#8A93A6', l: '#2E3448' };
 var ICONS = {
+  camera:  ['....kkkk......', '...kyyyyk.....', '.kkkkkkkkkkkk.', 'kssskkkkkssrsk', 'ksskllllkssssk', 'kskllbbllksssk', 'kskllbwllksssk', 'kskllllllksssk', 'ksskllllkssssk', 'ksssskkkksssk.'.replace('k.', 'sk'), '.kkkkkkkkkkkk.'],
+  gallery: ['kkkkkkkkkkkkk', 'kdddddddddddk', 'kdbbbbbbbyydk', 'kdbbbbbbbyydk', 'kdbbbbbbbbbdk', 'kdbbbGbbbbbdk', 'kdbbGGGbbbGdk', 'kdbGGGGGbGGdk', 'kdGGGGGGGGGdk', 'kdddddddddddk', 'kkkkkkkkkkkkk'],
+  pdf:     ['kkkkkkkk...', 'kwwwwwwkk..', 'kwwwwwwkwk.', 'kwggggwkkkk', 'kwwwwwwwwwk', 'krrrrrrrrrk', 'krwrwrwrrrk', 'krrrrrrrrrk', 'kwggggggwwk', 'kwwwwwwwwwk', 'kwggggwwwwk', 'kkkkkkkkkkk'],
   sndOn:  ['....k.....k.', '...kk..k..k', '..kwk...k.k', 'kkkwk.k.k.k', 'kwwwk..k.kk', 'kwwwk..k.kk', 'kkkwk.k.k.k', '..kwk...k.k', '...kk..k..k', '....k.....k.'],
   sndOff: ['....k.......', '...kk.......', '..kgk.r...r.', 'kkkgk..r.r..', 'kgggk...r...', 'kgggk...r...', 'kkkgk..r.r..', '..kgk.r...r.', '...kk.......', '....k.......'],
   musOn:  ['....kkkkkk.', '....kyyyyk.', '....kkkkkk.', '....k....k.', '....k....k.', '....k....k.', '.kkkk..kkkk', 'kyyyk.kyyyk', 'kyyyk.kyyyk', '.kkk...kkk.'],
@@ -294,7 +299,7 @@ function pixIcon(name, px) {
 
 /* ---------- background music: an original cozy farm-RPG style chiptune loop, made in code ---------- */
 var MUSIC = (function () {
-  var on = ls('ms_music') !== 'off', playing = false, ctx = null, out = null, timer = null, nextT = 0, step = 0;
+  var on = ls('ms_music') === 'on', playing = false, ctx = null, out = null, timer = null, nextT = 0, step = 0;
   var BPM = 92, E8 = 60 / BPM / 2;                 // one eighth note
   var N = {}; ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'].forEach(function (n, i) { for (var o = 2; o < 7; o++) N[n + o] = 440 * Math.pow(2, (i - 9 + (o - 4) * 12) / 12); });
   // chords per bar (16 bars)
@@ -356,7 +361,7 @@ var MUSIC = (function () {
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else if (on && ctx) start(); });
   return {
     on: function () { return on; },
-    toggle: function () { on = !on; ls('ms_music', on ? null : 'off'); if (on) start(); else stop(); return on; }
+    toggle: function () { on = !on; ls('ms_music', on ? 'on' : null); if (on) start(); else stop(); return on; }
   };
 })();
 
@@ -405,8 +410,9 @@ function home() {
 
   var status = node('div', 'sub'); status.style.textAlign = 'center'; status.style.minHeight = '24px'; status.style.color = '#F3D9A4';
   var btns = [];
-  function picker(text, cls, camera) {
-    var lab = node('label', cls); lab.setAttribute('role', 'button'); lab.tabIndex = 0;
+  function picker(icon, text, cls, camera) {
+    var lab = node('label', cls + ' picbtn'); lab.setAttribute('role', 'button'); lab.tabIndex = 0;
+    var ic = node('span', 'picon'); ic.innerHTML = pixIcon(icon, 3); lab.appendChild(ic);
     var span = node('span', null, text); lab.appendChild(span);
     var file = document.createElement('input'); file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none';
     if (camera === 'pdf') file.accept = 'application/pdf,.pdf';
@@ -430,9 +436,9 @@ function home() {
     return lab;
   }
   var box = node('div'); box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.gap = '10px';
-  box.appendChild(picker('📷 Take a photo', 'btn yel', true));
-  box.appendChild(picker('🖼 Choose from gallery', 'btn', false));
-  box.appendChild(picker('📄 Upload a PDF', 'btn', 'pdf'));
+  box.appendChild(picker('camera', 'Take a photo', 'btn yel', true));
+  box.appendChild(picker('gallery', 'Choose from gallery', 'btn', false));
+  box.appendChild(picker('pdf', 'Upload a PDF', 'btn', 'pdf'));
   box.appendChild(status); app.appendChild(box);
 
   var list = recent();
